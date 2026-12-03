@@ -6,3 +6,5 @@ work/
 !.env.example
 *.local
 .superpowers/
+
+*.tsbuildinfo
