@@ -17,6 +17,25 @@ export async function getRecords(ns: string): Promise<LocalRecord[]> {
 export async function putLocal(ns: string, value: LocalRecord) {
   await (await db).put("records", { key: key(ns, value.id), ns, value });
 }
+// Compare and update in one IDB transaction: network acknowledgements may
+// advance versions, but another editor/remote payload must never be overwritten.
+export async function saveEdit(ns: string, next: LocalRecord, expected?: LocalRecord) {
+  const tx = (await db).transaction('records', 'readwrite');
+  const stored = await tx.store.get(key(ns, next.id));
+  const current: LocalRecord | undefined = stored?.value;
+  const shape = (r: LocalRecord) => JSON.stringify([r.payload, r.visibility, r.space_id, r.deleted_at],
+    (_key, v) => v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.keys(v).sort().map(k => [k, v[k]])) : v);
+  if (current?.conflict !== undefined || (current && (!expected || shape(current) !== shape(expected))) ||
+      (!current && expected && (expected.baseVersion > 0 || !expected.pending))) {
+    await tx.done;
+    throw new Error('这条内容已在其他位置修改或存在同步冲突。草稿已保留，请关闭编辑器并核对最新内容。');
+  }
+  const value = current ? {...next, version:current.version, baseVersion:current.baseVersion} : next;
+  await tx.store.put({key:key(ns,value.id), ns, value});
+  await tx.done;
+  return value;
+}
 export async function putMany(ns: string, values: LocalRecord[]) {
   const tx = (await db).transaction("records", "readwrite");
   for (const value of values)

@@ -1,6 +1,6 @@
 import { authMessage } from "../lib/auth-message";
-import { useState } from "react";
-import { cloud, throwError } from "../lib/cloud";
+import { useEffect, useState } from "react";
+import { cloud, throwError, authReturn } from "../lib/cloud";
 import { useDiary } from "../lib/store";
 export function AccountPanel() {
   const d = useDiary();
@@ -10,7 +10,11 @@ export function AccountPanel() {
     [otp, setOtp] = useState(""),
     [newPassword, setNewPassword] = useState(""),
     [busy, setBusy] = useState(false),
-    [message, setMessage] = useState("");
+    [message, setMessage] = useState(authReturn),
+    [pendingEmail, setPendingEmail] = useState(() => localStorage.getItem('td-pending-email') || '');
+  useEffect(() => {
+    if (d.user) { localStorage.removeItem('td-pending-email'); setPendingEmail(''); }
+  }, [d.user]);
   async function act(fn: () => Promise<void>, success = "") {
     setBusy(true);
     setMessage("");
@@ -19,6 +23,10 @@ export function AccountPanel() {
       setMessage(success);
     } catch (e) {
       setMessage(authMessage(e));
+      if (e instanceof Error && /Email not confirmed/i.test(e.message)) {
+        localStorage.setItem('td-pending-email', email.trim().toLowerCase());
+        setPendingEmail(email.trim().toLowerCase());
+      }
     } finally {
       setBusy(false);
       setPassword("");
@@ -119,6 +127,7 @@ export function AccountPanel() {
               </button>
             ))}
           </div>
+          <p className="muted">注册后，请点击最新邮件正文中的 <strong>Confirm your mail</strong> 验证按钮。邮件底部的网站地址只会打开首页。若在微信内打不开验证按钮，可用手机浏览器打开邮件中的验证链接。</p>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -133,6 +142,8 @@ export function AccountPanel() {
                       options: { emailRedirectTo: redirect },
                     });
                     throwError(error);
+                    localStorage.setItem('td-pending-email', email.trim().toLowerCase());
+                    setPendingEmail(email.trim().toLowerCase());
                   } else {
                     const { error } = await cloud!.auth.resetPasswordForEmail(
                       email.trim(),
@@ -142,7 +153,7 @@ export function AccountPanel() {
                   }
                 },
                 mode === "signup"
-                  ? "如果邮箱可以注册，验证邮件将发到你的邮箱；验证后再登录。"
+                  ? "注册请求已提交。请查收最新邮件，点击正文里的 Confirm your mail 按钮完成验证，再返回这里登录。"
                   : mode === "reset"
                     ? "若该邮箱对应账号，重置邮件将发出，请查看邮箱。"
                     : "登录成功",
@@ -184,7 +195,7 @@ export function AccountPanel() {
                     : "发送重置邮件"}
             </button>
           </form>
-          {mode === "signup" && (
+          {mode !== "reset" && (
             <button
               className="text-button"
               disabled={busy || !email}
@@ -196,7 +207,7 @@ export function AccountPanel() {
                     options: { emailRedirectTo: redirect },
                   });
                   throwError(error);
-                }, "验证邮件已重新发送")
+                }, "验证邮件已重新发送，请点击最新邮件正文中的 Confirm your mail 按钮。")
               }
             >
               重新发送注册验证邮件
@@ -204,9 +215,13 @@ export function AccountPanel() {
           )}
           <details>
             <summary>使用邮件链接或验证码登录</summary>
+            <p className="muted">已验证的账号可以使用此方式。尚未完成注册验证时，请使用上方“重新发送注册验证邮件”。邮件登录成功后，可设置自己的登录密码。</p>
+            {pendingEmail === email.trim().toLowerCase() && pendingEmail && <button className="text-button" onClick={()=>{
+              localStorage.removeItem('td-pending-email');setPendingEmail('');
+            }}>已在其他设备完成验证</button>}
             <button
               className="secondary"
-              disabled={busy || !email}
+              disabled={busy || !email || pendingEmail === email.trim().toLowerCase()}
               onClick={() =>
                 void act(() => d.signIn(email.trim()), "登录邮件已发送，请查收")
               }
@@ -216,6 +231,7 @@ export function AccountPanel() {
             <label>
               邮件中的验证码
               <input
+                inputMode="numeric"
                 autoComplete="one-time-code"
                 value={otp}
                 onChange={(e) => setOtp(e.target.value)}
@@ -228,6 +244,7 @@ export function AccountPanel() {
             >
               验证登录
             </button>
+            <p className="muted">注册验证邮件中的验证码也可在这里使用。请输入最新邮件的验证码；验证成功后，可在“设置或更新登录密码”中设置密码。</p>
           </details>
         </>
       )}

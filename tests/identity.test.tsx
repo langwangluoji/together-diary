@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto';
 import React from "react";
 import { it, expect, vi } from "vitest";
 import { render, fireEvent, screen, cleanup } from "@testing-library/react";

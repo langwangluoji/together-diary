@@ -60,7 +60,7 @@ type ContextValue = {
     payload: Payload,
     visibility?: "private" | "couple",
     old?: LocalRecord,
-  ) => Promise<void>;
+  ) => Promise<LocalRecord>;
   remove: (r: LocalRecord) => Promise<void>;
   restore: (r: LocalRecord) => Promise<void>;
   sync: () => Promise<void>;
@@ -78,6 +78,7 @@ type ContextValue = {
   attach: (file: File) => Promise<Media>;
   mediaUrl: (m: Media) => Promise<string>;
   backup: () => Promise<void>;
+  buildBackup: () => Promise<Backup>;
   importBackup: (file: File) => Promise<number>;
   importLocal: () => Promise<number>;
   resolve: (r: LocalRecord, choice: "cloud" | "copy") => Promise<void>;
@@ -125,6 +126,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
   const identity = useRef(ns);
   identity.current = ns;
   const busy = useRef(new Set<string>());
+  const syncAgain = useRef(new Set<string>());
   const [loadedNs, setLoadedNs] = useState<string | null>(null);
   const mounted = useRef(true);
   const refresh = useCallback(async () => {
@@ -180,7 +182,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       setStatus("offline");
       return;
     }
-    if (busy.current.has(ns)) return;
+    if (busy.current.has(ns)) { syncAgain.current.add(ns); return; }
     busy.current.add(ns);
     setStatus("syncing");
     setError("");
@@ -266,6 +268,8 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       }
     } finally {
       busy.current.delete(ns);
+      if (syncAgain.current.delete(ns) && identity.current === ns && mounted.current)
+        void sync();
     }
   }, [user, ns, loadContext, refresh]);
   useEffect(() => {
@@ -379,7 +383,14 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       : makeRecord(kind, payload, uid, space?.id || null, visibility);
     if (old?.conflict !== undefined)
       throw new Error("请先处理这条内容的同步冲突");
-    await persist(r);
+    if (identity.current !== ns) throw new Error('账号已切换，请在原账号中继续编辑');
+    const saved = await db.saveEdit(ns, r, old);
+    await refresh();
+    if (identity.current === ns) {
+      setStatus(user ? 'pending' : 'local');
+      if (user) void sync();
+    }
+    return saved;
   }
   async function remove(r: LocalRecord) {
     if (r.owner_id !== uid) throw new Error("只有作者可以移入回收站");
@@ -472,7 +483,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
     if (!cloud) throw new Error("云同步尚未配置");
     const { error: e } = await cloud.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: location.origin + location.pathname },
+      options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false },
     });
     throwError(e);
   }
@@ -488,7 +499,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
   async function passwordSignIn(email: string, password: string) {
     if (!cloud) return;
     const { error: e } = await cloud.auth.signInWithPassword({
-      email,
+      email: email.trim(),
       password,
     });
     throwError(e);
@@ -540,7 +551,8 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       throw new Error("照片的访问权限已变化");
     return URL.createObjectURL(downloaded);
   }
-  async function backup() {
+  async function buildBackup() {
+    if(identity.current !== ns) throw new Error('账号已切换，备份已停止');
     const current = (await db.getRecords(ns)).filter((r) => !r.deleted_at);
     const blobs: { id: string; data: string }[] = [];
     for (const m of current.flatMap((r) => r.payload.media || [])) {
@@ -550,6 +562,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
         const u = await mediaUrl(m);
         if (!u) throw new Error("部分照片未下载，请联网后再导出");
         const response = await fetch(u);
+        if(u.startsWith('blob:')) URL.revokeObjectURL(u);
         if (!response.ok) throw new Error("照片下载失败，未生成不完整备份");
         blob = await response.blob();
       }
@@ -568,6 +581,11 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       records: current,
       blobs,
     };
+    if(identity.current !== ns) throw new Error('账号已切换，备份已停止');
+    return value;
+  }
+  async function backup() {
+    const value = await buildBackup();
     download(
       `两人日记-${new Date().toISOString().slice(0, 10)}.json`,
       JSON.stringify(value),
@@ -733,6 +751,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
         attach,
         mediaUrl,
         backup,
+        buildBackup,
         importBackup,
         importLocal,
         resolve,

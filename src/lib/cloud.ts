@@ -1,4 +1,14 @@
 import { createClient } from "@supabase/supabase-js";
+import { authMessage } from './auth-message';
+// Capture before the SDK consumes the callback fragment; never retain tokens.
+const callback = (() => {
+  const callbackParams = new URLSearchParams(location.hash.slice(1));
+  return {message: callbackParams.has('error')
+  ? authMessage(new Error(callbackParams.get('error_description') || callbackParams.get('error')!))
+  : '', present: callbackParams.has('access_token') || callbackParams.has('error')};
+})();
+export const authReturn = callback.message;
+export const isAuthReturn = callback.present;
 const url = import.meta.env.VITE_SUPABASE_URL || "";
 const key = import.meta.env.VITE_SUPABASE_ANON_KEY || "";
 export const cloudConfigured = Boolean(url && key);

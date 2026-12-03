@@ -8,3 +8,6 @@ work/
 .superpowers/
 
 *.tsbuildinfo
+日记数据/
+两人日记备份/
+完整备份.json

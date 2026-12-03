@@ -1,5 +1,8 @@
 import { AiSettings, AiSummary } from "./components/AiSummary";
 import { AccountPanel } from "./components/AccountPanel";
+import { FolderBackup } from './components/FolderBackup';
+import { isAuthReturn } from './lib/cloud';
+import { useAutosave } from './lib/use-autosave';
 import { weekDays, markdownExport } from "./lib/views";
 import { FocusTimer } from "./components/FocusTimer";
 import { useEffect, useState } from "react";
@@ -36,6 +39,7 @@ import {
   upcomingDate,
   couponAction,
   canEdit,
+  makeRecord,
 } from "./lib/model";
 import type { Kind, LocalRecord, Payload, Media } from "./lib/model";
 const names: Record<Kind, string> = {
@@ -93,7 +97,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const d = useDiary();
   const [page, setPage] = useState(
-      location.hash.startsWith("#invite=") ? "settings" : "home",
+      location.hash.startsWith("#invite=") || isAuthReturn ? "settings" : "home",
     ),
     [editor, setEditor] = useState<{ kind: Kind; old?: LocalRecord } | null>(
       null,
@@ -849,6 +853,7 @@ export default function App() {
         <footer>
           两人日记 <Heart size={11} /> 把生活写给彼此
         </footer>
+        <FolderBackup visible={page === 'settings'} />
       </main>
       {aiOpen && <AiSummary close={() => setAiOpen(false)} />}
       {editor && (
@@ -976,10 +981,13 @@ function Editor({
   const d = useDiary(),
     partner = Boolean(old && old.owner_id !== d.uid),
     key = `draft:${d.ns}:${old?.id || kind}`;
+  const [draft] = useState(() => {
+    try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
+  });
   const [p, setP] = useState<Payload>(() => {
     try {
       return (
-        JSON.parse(localStorage.getItem(key) || "null") ||
+        draft?.payload || draft ||
         old?.payload || {
           title: "",
           date: today(),
@@ -993,19 +1001,29 @@ function Editor({
     }
   });
   const [vis, setVis] = useState<"private" | "couple">(
-      old?.visibility || "private",
+      draft?.visibility || old?.visibility || "private",
     ),
     [busy, setBusy] = useState(false);
-  useEffect(() => {
-    localStorage.setItem(key, JSON.stringify(p));
-  }, [p, key]);
+  const [initial] = useState<LocalRecord>(() => draft?.record || old ||
+    makeRecord(kind, {title:''}, d.uid, d.space?.id || null, vis));
+  const autosave = useAutosave({draftKey:key,initial,payload:p,visibility:vis,
+    save:(payload,visibility,record)=>d.save(kind,payload,visibility,record)});
+  const finish = () => {
+    if (busy) return;
+    void run(async()=>{
+      try {
+        await autosave.flush();
+        if(p.title.trim()) localStorage.removeItem(key);
+      } finally { close(); }
+    });
+  };
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
-      if (e.key === "Escape") close();
+      if (e.key === "Escape") finish();
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
-  }, [close]);
+  });
   const field = (name: keyof Payload, value: unknown) =>
     setP((prev) => ({ ...prev, [name]: value }));
   return (
@@ -1021,9 +1039,15 @@ function Editor({
             {old ? "编辑" : "新的"}
             {names[kind]}
           </h2>
+          {draft && <button type="button" className="text-button" onClick={()=>{
+            if(confirm('丢弃这份设备草稿并关闭？已保存的记录会保留。')) {
+              localStorage.removeItem(key); close();
+            }
+          }}>丢弃设备草稿</button>}
           <button
             className="icon-button"
-            onClick={close}
+            onClick={finish}
+            disabled={busy}
             aria-label="关闭编辑器"
           >
             <X />
@@ -1034,7 +1058,7 @@ function Editor({
             e.preventDefault();
             setBusy(true);
             void run(async () => {
-              await d.save(kind, p, vis, old);
+              await autosave.flush();
               localStorage.removeItem(key);
               close();
             }, "已保存").finally(() => setBusy(false));
@@ -1236,7 +1260,7 @@ function Editor({
             />
           </label>
           <div className="modal-footer">
-            <span className="muted">草稿自动保存在此设备</span>
+            <span className="muted" role="status">{autosave.state || '填写后自动保存'}{d.user ? (d.status === 'synced' && autosave.state === '已保存到此设备' ? ' · 云端已同步' : ' · 联网后自动同步') : ' · 本地模式'}</span>
             <button type="submit" className="primary" disabled={busy}>
               {busy ? "保存中…" : "保存" + names[kind]}
             </button>
