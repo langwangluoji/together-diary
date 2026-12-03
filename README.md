@@ -29,6 +29,7 @@ pnpm build
 推送 `main` 后，由 `.github/workflows/deploy.yml` 自动执行测试、构建和 GitHub Pages 部署。仓库名默认为 `together-diary`；更名时请修改 `vite.config.ts` 中的基础路径。
 
 GitHub Actions 仓库变量：
+
 - `VITE_SUPABASE_URL`
 - `VITE_SUPABASE_ANON_KEY`：仅发布 anon/publishable key。数据库权限由 RLS 和受限 RPC 控制。
 
