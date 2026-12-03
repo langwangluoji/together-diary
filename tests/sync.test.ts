@@ -4,6 +4,7 @@ import {
   getRecords,
   putLocal,
   mergeRemote,
+  revokeForeignRecord,
   saveBlob,
   getBlob,
 } from "../src/lib/db";
@@ -89,4 +90,52 @@ it("removes inaccessible partner photo bytes without deleting own draft photos",
   await mergeRemote(ns, r, null);
   expect(await getBlob(ns, partner.id)).toBeUndefined();
   expect(await getBlob(ns, own.id)).toBeTruthy();
+});
+it("revokes pending partner content and all its photo bytes", async () => {
+  const ns = "revoke-user",
+    m = {
+      id: "revoked-blob",
+      path: "other/photo.jpg",
+      name: "photo",
+      mime: "image/jpeg",
+    },
+    r = makeRecord(
+      "schedule",
+      { title: "partner private after unpair", media: [m] },
+      "other",
+      "s",
+      "couple",
+    );
+  await putLocal(ns, { ...r, conflict: null });
+  await saveBlob(ns, m.id, new Blob(["photo"]));
+  await revokeForeignRecord(ns, r);
+  expect(await getRecords(ns)).toHaveLength(0);
+  expect(await getBlob(ns, m.id)).toBeUndefined();
+});
+it("removes a partner attachment removed from a still-visible record", async () => {
+  const ns = "remove-media",
+    m = {
+      id: "old-shared-photo",
+      path: "other/old.jpg",
+      name: "old",
+      mime: "image/jpeg",
+    },
+    r = {
+      ...makeRecord(
+        "diary",
+        { title: "shared", media: [m] },
+        "other",
+        "s",
+        "couple",
+      ),
+      pending: false,
+    };
+  await putLocal(ns, r);
+  await saveBlob(ns, m.id, new Blob(["photo"]));
+  await mergeRemote(ns, r, {
+    ...r,
+    payload: { title: "shared", media: [] },
+    version: 2,
+  });
+  expect(await getBlob(ns, m.id)).toBeUndefined();
 });

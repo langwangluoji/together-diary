@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import DOMPurify from "dompurify";
-import { marked } from "marked";
+import { safeMarkdown } from "../lib/markdown";
+
 import { Sparkles } from "lucide-react";
 import { cloud, call } from "../lib/cloud";
 import { useDiary } from "../lib/store";
@@ -137,6 +137,7 @@ export function AiSummary({ close }: { close: () => void }) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+      setAgree(false);
     }
   }
   return (
@@ -163,6 +164,7 @@ export function AiSummary({ close }: { close: () => void }) {
                 checked={ids.includes(r.id)}
                 onChange={(e) => {
                   setSummary("");
+                  setAgree(false);
                   setIds(
                     e.target.checked
                       ? [...ids, r.id]
@@ -205,10 +207,7 @@ export function AiSummary({ close }: { close: () => void }) {
             <div
               className="markdown"
               dangerouslySetInnerHTML={{
-                __html: DOMPurify.sanitize(
-                  marked.parse(summary, { async: false }),
-                  { FORBID_TAGS: ["img"] },
-                ),
+                __html: safeMarkdown(summary),
               }}
             />
             <button

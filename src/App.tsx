@@ -23,8 +23,8 @@ import {
   Cloud,
   Menu,
 } from "lucide-react";
-import { marked } from "marked";
-import DOMPurify from "dompurify";
+import { safeMarkdown } from "./lib/markdown";
+
 import { useDiary, download } from "./lib/store";
 import {
   today,
@@ -113,6 +113,20 @@ export default function App() {
   useEffect(() => {
     if (d.recovery) setPage("settings");
   }, [d.recovery]);
+  useEffect(() => {
+    if (editor?.old && !d.records.some((r) => r.id === editor.old!.id))
+      setEditor(null);
+  }, [d.records, editor]);
+  useEffect(() => {
+    if (
+      lightbox &&
+      !d.records.some(
+        (r) =>
+          !r.deleted_at && r.payload.media?.some((m) => m.id === lightbox.id),
+      )
+    )
+      setLightbox(null);
+  }, [d.records, lightbox]);
   const rows = d.records.filter((r) => !r.deleted_at);
   const run = async (fn: () => Promise<unknown>, success = "") => {
     try {
@@ -252,10 +266,7 @@ export default function App() {
           <div
             className="markdown"
             dangerouslySetInnerHTML={{
-              __html: DOMPurify.sanitize(
-                marked.parse(p.content, { async: false }),
-                { FORBID_TAGS: ["img"] },
-              ),
+              __html: safeMarkdown(p.content),
             }}
           />
         )}

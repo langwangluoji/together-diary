@@ -207,6 +207,12 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
         async (local) => {
           if (identity.current !== runNs) return;
           const server = remoteMap.get(local.id) || null;
+          if (!server && local.owner_id !== user.id) {
+            await db.revokeForeignRecord(runNs, local);
+            localStorage.removeItem("draft:" + runNs + ":" + local.id);
+            remoteMap.delete(local.id);
+            return;
+          }
           if (local.pending) {
             if (local.conflict !== undefined) return;
             if (decideSync(local, server) === "conflict") {
@@ -249,8 +255,8 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
         },
       );
       for (const r of remoteMap.values()) {
-        const latest = (await db.getRecords(runNs)).find((x) => x.id === r.id);
-        if (!latest) await db.putLocal(runNs, toLocal(r));
+        if (identity.current !== runNs) return;
+        await db.insertRemoteIfAbsent(runNs, r);
       }
       // Drafts may reference blobs before their first record save; retain them.
       if (identity.current !== runNs) return;

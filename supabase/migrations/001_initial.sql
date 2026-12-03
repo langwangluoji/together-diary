@@ -21,7 +21,7 @@ create policy profile_insert on public.profiles for insert to authenticated with
 create policy profile_update on public.profiles for update to authenticated using(id=auth.uid()) with check(id=auth.uid());
 create policy space_read on public.spaces for select to authenticated using(public.is_member(id));
 create policy member_read on public.members for select to authenticated using(space_id=public.my_space());
-create policy record_read on public.records for select to authenticated using(owner_id=auth.uid() or (visibility='couple' and public.is_member(space_id)));
+create policy record_read on public.records for select to authenticated using(owner_id=auth.uid() or (visibility='couple' and deleted_at is null and public.is_member(space_id)));
 revoke all on public.invites,public.members,public.spaces,public.records from anon,authenticated;
 grant select on public.members,public.spaces,public.records to authenticated;
 revoke all on public.profiles from anon,authenticated;

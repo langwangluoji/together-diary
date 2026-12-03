@@ -148,3 +148,22 @@ it("rejects a null expected version and malformed photo metadata", async () => {
     asUser(a, `select public.apply_record('${JSON.stringify(bad)}',0)`),
   ).rejects.toThrow();
 });
+it("partner cannot read soft-deleted shared diaries through the API", async () => {
+  await asUser(a, "select public.create_space('trash test',null)");
+  const t = await asUser(
+    a,
+    "select public.create_invite('b@example.com') token",
+  );
+  await asUser(
+    b,
+    `select public.accept_invite('${(t.rows[0] as { token: string }).token}')`,
+  );
+  const id = crypto.randomUUID();
+  await asUser(
+    a,
+    `select public.apply_record(jsonb_build_object('id','${id}','owner_id','${a}','kind','diary','visibility','couple','space_id',public.my_space(),'payload',jsonb_build_object('title','trash'),'deleted_at',now()),0)`,
+  );
+  expect(
+    (await asUser(b, `select * from public.records where id='${id}'`)).rows,
+  ).toHaveLength(0);
+});

@@ -122,19 +122,45 @@ export async function mergeRemote(
   const saved = await records.get(key(ns, snapshot.id));
   if (saved && !saved.value.pending && saved.value.editId === snapshot.editId) {
     if (remote) await records.put({ ...saved, value: toLocal(remote) });
-    else {
-      await records.delete(key(ns, snapshot.id));
-      const retained = new Set(
-        (await records.getAll())
-          .filter((v) => v.ns === ns)
-          .flatMap((v) => (v.value as LocalRecord).payload.media || [])
-          .map((m) => m.id),
-      );
-      for (const media of snapshot.payload.media || [])
-        if (!media.path.startsWith(ns + "/") && !retained.has(media.id))
-          await blobs.delete(key(ns, media.id));
-    }
+    else await records.delete(key(ns, snapshot.id));
+    const retained = new Set(
+      (await records.getAll())
+        .filter((v) => v.ns === ns)
+        .flatMap((v) => (v.value as LocalRecord).payload.media || [])
+        .map((m) => m.id),
+    );
+    for (const media of snapshot.payload.media || [])
+      if (!media.path.startsWith(ns + "/") && !retained.has(media.id))
+        await blobs.delete(key(ns, media.id));
   }
+  await tx.done;
+}
+export async function revokeForeignRecord(ns: string, snapshot: LocalRecord) {
+  const tx = (await db).transaction(["records", "blobs"], "readwrite");
+  const records = tx.objectStore("records"),
+    blobs = tx.objectStore("blobs");
+  const saved = await records.get(key(ns, snapshot.id));
+  if (saved && saved.value.owner_id !== ns) {
+    await records.delete(key(ns, snapshot.id));
+    const retained = new Set(
+      (await records.getAll())
+        .filter((v) => v.ns === ns)
+        .flatMap((v) => (v.value as LocalRecord).payload.media || [])
+        .map((m) => m.id),
+    );
+    for (const m of [
+      ...(saved.value.payload.media || []),
+      ...(saved.value.conflict?.payload.media || []),
+    ])
+      if (!m.path.startsWith(ns + "/") && !retained.has(m.id))
+        await blobs.delete(key(ns, m.id));
+  }
+  await tx.done;
+}
+export async function insertRemoteIfAbsent(ns: string, remote: RecordItem) {
+  const tx = (await db).transaction("records", "readwrite");
+  if (!(await tx.store.get(key(ns, remote.id))))
+    await tx.store.put({ key: key(ns, remote.id), ns, value: toLocal(remote) });
   await tx.done;
 }
 export async function cacheAccessibleMedia(ns: string, id: string, blob: Blob) {
