@@ -24,6 +24,7 @@ create policy member_read on public.members for select to authenticated using(sp
 create policy record_read on public.records for select to authenticated using(owner_id=auth.uid() or (visibility='couple' and public.is_member(space_id)));
 revoke all on public.invites,public.members,public.spaces,public.records from anon,authenticated;
 grant select on public.members,public.spaces,public.records to authenticated;
+revoke all on public.profiles from anon,authenticated;
 grant select,insert on public.profiles to authenticated;
 grant update(nickname,allow_partner_edit) on public.profiles to authenticated;
 
@@ -84,7 +85,7 @@ begin
 end$$;
 
 create function public.apply_record(p_record jsonb,p_expected_version integer) returns public.records language plpgsql security definer set search_path=public,pg_temp as $$
-declare old public.records; result public.records; rid uuid; own uuid:=auth.uid(); shared boolean; item jsonb; media_path text; new_space uuid; new_payload jsonb:=p_record->'payload'; new_kind text:=p_record->>'kind'; new_visibility text:=p_record->>'visibility';
+declare old public.records; result public.records; rid uuid; own uuid:=auth.uid(); shared boolean; item jsonb; media_path text; new_space uuid; new_payload jsonb:=p_record->'payload'; new_kind text:=p_record->>'kind'; new_visibility text:=p_record->>'visibility'; field_name text;
 begin
  if own is null then raise exception '请先登录';end if;
  rid:=(p_record->>'id')::uuid;
@@ -93,9 +94,28 @@ begin
  if (old.id is null and p_expected_version<>0) or (old.id is not null and old.version<>p_expected_version) then raise exception 'VERSION_CONFLICT';end if;
  if old.id is null and (p_record->>'owner_id')::uuid<>own then raise exception '无权创建他人内容';end if;
  new_space:=nullif(p_record->>'space_id','')::uuid;
+ if new_space is not null then perform 1 from public.spaces where id=new_space for update;end if;
  if new_visibility='couple' and not public.is_member(new_space) then raise exception '你已不在该共享空间';end if;
  if new_visibility='private' then new_space:=null;end if;
- if jsonb_typeof(new_payload)<>'object' or jsonb_typeof(new_payload->'title')<>'string' or length(new_payload->>'title') not between 1 and 300 or octet_length(new_payload::text)>300000 then raise exception '内容格式不正确或过长';end if;
+ if jsonb_typeof(new_payload) is distinct from 'object' or jsonb_typeof(new_payload->'title') is distinct from 'string' or length(new_payload->>'title') not between 1 and 300 or octet_length(new_payload::text)>300000 then raise exception '内容格式不正确或过长';end if;
+ foreach field_name in array array['content','date','time','endTime','mood','weather','tags','status','category','priority','expires'] loop
+  if new_payload ? field_name and jsonb_typeof(new_payload->field_name) is distinct from 'string' then raise exception '内容字段格式不正确';end if;
+ end loop;
+ foreach field_name in array array['date','expires'] loop
+  if coalesce(new_payload->>field_name,'')<>'' then
+   if new_payload->>field_name !~ '^\d{4}-\d{2}-\d{2}$' then raise exception '日期格式不正确';end if;
+   perform (new_payload->>field_name)::date;
+  end if;
+ end loop;
+ if new_payload ? 'annual' and jsonb_typeof(new_payload->'annual') is distinct from 'boolean' then raise exception '纪念日选项格式不正确';end if;
+ if new_payload ? 'days' then
+  if jsonb_typeof(new_payload->'days') is distinct from 'array' then raise exception '打卡日期格式不正确';end if;
+  for item in select * from jsonb_array_elements(new_payload->'days') loop
+   if jsonb_typeof(item) is distinct from 'string' or (item #>> '{}') !~ '^\d{4}-\d{2}-\d{2}$' then raise exception '打卡日期格式不正确';end if;
+   perform (item #>> '{}')::date;
+  end loop;
+ end if;
+ if new_payload ? 'minutes' and jsonb_typeof(new_payload->'minutes') is distinct from 'number' then raise exception '时长格式不正确';end if;
  if new_payload ? 'media' and (jsonb_typeof(new_payload->'media')<>'array' or jsonb_array_length(new_payload->'media')>12) then raise exception '每条最多 12 张图片';end if;
  if old.id is not null then
   if old.owner_id<>(p_record->>'owner_id')::uuid or old.kind<>new_kind then raise exception '不可更改内容归属';end if;

@@ -24,6 +24,7 @@ export function parseBackup(raw:string):Backup{
  const ids=new Set<string>();
  for(const r of value.records){
   if(!r||typeof r.id!=='string'||!isUUID(r.id)||ids.has(r.id)||!KINDS.includes(r.kind)||!['private','couple'].includes(r.visibility)||typeof r.owner_id!=='string'||!r.payload||typeof r.payload.title!=='string'||r.payload.title.length>300||JSON.stringify(r.payload).length>300000||!Number.isInteger(r.version)||r.version<0)throw new Error('备份记录格式不正确');
+  validatePayload(r.payload);
   if(r.payload.date&&!validDay(r.payload.date))throw new Error('备份中存在无效日期');
   if(r.payload.media&&(!Array.isArray(r.payload.media)||r.payload.media.length>12||r.payload.media.some((m:Media)=>!m||!isUUID(m.id)||typeof m.path!=='string'||typeof m.name!=='string'||!['image/jpeg','image/png','image/webp'].includes(m.mime))))throw new Error('备份照片格式不正确');
   ids.add(r.id);
@@ -36,3 +37,13 @@ export function toLocal(r:RecordItem):LocalRecord{return {...r,pending:false,bas
 export function makeRecord(kind:Kind,payload:Payload,owner:string,space:string|null,visibility:'private'|'couple'):LocalRecord{return {id:crypto.randomUUID(),kind,payload,owner_id:owner,space_id:visibility==='couple'?space:null,visibility:space?visibility:'private',version:0,baseVersion:0,pending:true,editId:crypto.randomUUID(),updated_at:new Date().toISOString(),deleted_at:null}}
 export function upcomingDate(date:string,annual?:boolean){if(!annual)return date;const now=today();let d=`${now.slice(0,4)}${date.slice(4)}`;if(!validDay(d))d=`${now.slice(0,4)}-02-28`;if(d<now){d=`${Number(now.slice(0,4))+1}${date.slice(4)}`;if(!validDay(d))d=`${Number(now.slice(0,4))+1}-02-28`}return d}
 export function copyPayload(kind:Kind,payload:Payload):Payload{const next={...payload};if(kind==='coupon'){next.status='issued';delete next.claimedBy}return next}
+export function assertCouponReady(r:LocalRecord){if(r.pending||r.conflict!==undefined||r.deleted_at)throw new Error('请先同步这张券的修改并处理冲突，再领取或核销')}
+export function validatePayload(p:Payload){
+ if(!p||typeof p!=='object'||Array.isArray(p)||typeof p.title!=='string'||!p.title.trim()||p.title.length>300)throw new Error('标题格式不正确');
+ for(const key of ['content','date','time','endTime','mood','weather','tags','status','category','priority','expires'])if(p[key]!==undefined&&typeof p[key]!=='string')throw new Error('内容字段格式不正确：'+key);
+ for(const key of ['date','expires'])if(p[key]&&!validDay(p[key] as string))throw new Error('日期格式不正确');
+ if(p.annual!==undefined&&typeof p.annual!=='boolean')throw new Error('纪念日选项格式不正确');
+ if(p.days!==undefined&&(!Array.isArray(p.days)||p.days.some(d=>typeof d!=='string'||!validDay(d))))throw new Error('打卡日期格式不正确');
+ if(p.minutes!==undefined&&(typeof p.minutes!=='number'||!Number.isFinite(p.minutes)||p.minutes<0))throw new Error('时长格式不正确');
+ if(p.media!==undefined&&(!Array.isArray(p.media)||p.media.length>12||p.media.some(m=>!m||!isUUID(m.id)||typeof m.path!=='string'||typeof m.name!=='string'||!['image/jpeg','image/png','image/webp'].includes(m.mime))))throw new Error('照片格式不正确');
+}
