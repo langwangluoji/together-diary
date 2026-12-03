@@ -12,3 +12,19 @@ export async function forEachSync<T>(
   }
   return errors;
 }
+export async function readPages<T extends { id: string }>(
+  fetchAfter: (after: string | null) => Promise<T[]>,
+  size = 500,
+) {
+  const rows: T[] = [];
+  let after: string | null = null;
+  while (true) {
+    const page = await fetchAfter(after);
+    rows.push(...page);
+    if (page.length < size) break;
+    const next = page[page.length - 1].id;
+    if (next === after) throw new Error("同步分页未前进");
+    after = next;
+  }
+  return rows;
+}

@@ -1,4 +1,4 @@
-import {authMessage} from "../lib/auth-message";
+import { authMessage } from "../lib/auth-message";
 import { useState } from "react";
 import { cloud, throwError } from "../lib/cloud";
 import { useDiary } from "../lib/store";

@@ -50,4 +50,30 @@ export function buildDiaryInput(
     throw new Error("选中内容超过 24000 字符，请减少日记数量");
   return input;
 }
-export async function readLimitedBody(request:Request,limit=8000){if(!request.body)return '';const reader=request.body.getReader(),chunks:Uint8Array[]=[];let size=0;try{while(true){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>limit){await reader.cancel();throw new Error('请求过大')}chunks.push(value)}}finally{reader.releaseLock()}const data=new Uint8Array(size);let offset=0;for(const chunk of chunks){data.set(chunk,offset);offset+=chunk.length}return new TextDecoder().decode(data)}
+export async function readLimitedBody(request: Request, limit = 8000) {
+  if (!request.body) return "";
+  const reader = request.body.getReader(),
+    chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        throw new Error("请求过大");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  const data = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) {
+    data.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return new TextDecoder().decode(data);
+}

@@ -123,15 +123,21 @@ export async function mergeRemote(
   if (saved && !saved.value.pending && saved.value.editId === snapshot.editId) {
     if (remote) await records.put({ ...saved, value: toLocal(remote) });
     else await records.delete(key(ns, snapshot.id));
-    const retained = new Set(
-      (await records.getAll())
-        .filter((v) => v.ns === ns)
-        .flatMap((v) => (v.value as LocalRecord).payload.media || [])
-        .map((m) => m.id),
+    const candidates = (snapshot.payload.media || []).filter(
+      (m) =>
+        !m.path.startsWith(ns + "/") &&
+        !remote?.payload.media?.some((next) => next.id === m.id),
     );
-    for (const media of snapshot.payload.media || [])
-      if (!media.path.startsWith(ns + "/") && !retained.has(media.id))
-        await blobs.delete(key(ns, media.id));
+    if (candidates.length) {
+      const retained = new Set(
+        (await records.getAll())
+          .filter((v) => v.ns === ns)
+          .flatMap((v) => (v.value as LocalRecord).payload.media || [])
+          .map((m) => m.id),
+      );
+      for (const m of candidates)
+        if (!retained.has(m.id)) await blobs.delete(key(ns, m.id));
+    }
   }
   await tx.done;
 }

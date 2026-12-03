@@ -1,6 +1,6 @@
 import { it, expect } from "vitest";
 import { parseBackup, makeRecord, assertCouponReady } from "../src/lib/model";
-import { forEachSync } from "../src/lib/sync";
+import { forEachSync, readPages } from "../src/lib/sync";
 it.each([
   { content: {} },
   { tags: [] },
@@ -47,4 +47,15 @@ it("coupon action is blocked for unsynced changes", () => {
       deleted_at: new Date().toISOString(),
     }),
   ).toThrow();
+});
+it("cursor pagination does not skip records when an earlier row disappears", async () => {
+  let rows = ["01", "02", "03", "04", "05"];
+  const result = await readPages(async (after) => {
+    if (after) rows = rows.filter((id) => id !== "01");
+    return rows
+      .filter((id) => !after || id > after)
+      .slice(0, 2)
+      .map((id) => ({ id }));
+  }, 2);
+  expect(result.map((r) => r.id)).toEqual(["01", "02", "03", "04", "05"]);
 });

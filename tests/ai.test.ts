@@ -57,4 +57,10 @@ it("rejects missing and oversized diary data", () => {
     ),
   ).toThrow();
 });
-it('limits streamed request bodies even without a Content-Length header',async()=>{const request=new Request('https://example.test',{method:'POST',body:'x'.repeat(8001)});await expect(readLimitedBody(request,8000)).rejects.toThrow('请求过大')});
+it("limits streamed request bodies even without a Content-Length header", async () => {
+  const request = new Request("https://example.test", {
+    method: "POST",
+    body: "x".repeat(8001),
+  });
+  await expect(readLimitedBody(request, 8000)).rejects.toThrow("请求过大");
+});

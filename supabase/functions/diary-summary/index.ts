@@ -1,5 +1,9 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
-import { validateSummaryRequest, buildDiaryInput, readLimitedBody } from "./policy.ts";
+import {
+  validateSummaryRequest,
+  buildDiaryInput,
+  readLimitedBody,
+} from "./policy.ts";
 const allowed = new Set([
   "https://langwangluoji.github.io",
   "http://127.0.0.1:5173",
@@ -110,7 +114,8 @@ Deno.serve(async (req: Request) => {
     if (e instanceof SyntaxError)
       return reply(400, { error: "请求格式不正确" });
     const safe =
-      e instanceof Error && /请选择|请先确认|部分日记|选中内容|请求过大/.test(e.message)
+      e instanceof Error &&
+      /请选择|请先确认|部分日记|选中内容|请求过大/.test(e.message)
         ? e.message
         : "处理失败，请稍后重试";
     return reply(400, { error: safe });

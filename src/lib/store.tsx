@@ -1,4 +1,4 @@
-import { forEachSync } from "./sync";
+import { forEachSync, readPages } from "./sync";
 import {
   createContext,
   useContext,
@@ -187,19 +187,13 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
     const runNs = ns;
     try {
       await loadContext();
-      let remote: RecordItem[] = [];
-      let from = 0;
-      while (true) {
-        const { data, error: e } = await cloud
-          .from("records")
-          .select("*")
-          .order("id")
-          .range(from, from + 499);
-        throwError(e);
-        remote.push(...(data as RecordItem[]));
-        if (data!.length < 500) break;
-        from += 500;
-      }
+      const remote = await readPages<RecordItem>(async (after) => {
+        let query = cloud!.from("records").select("*").order("id").limit(500);
+        if (after) query = query.gt("id", after);
+        const { data, error } = await query;
+        throwError(error);
+        return data as RecordItem[];
+      });
       if (identity.current !== runNs) return;
       const remoteMap = new Map(remote.map((r) => [r.id, r]));
       const rowErrors = await forEachSync(
