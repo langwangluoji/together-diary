@@ -1,0 +1,18 @@
+import {openDB} from 'idb';
+import type {LocalRecord,RecordItem} from './model';
+import {toLocal} from './model';
+const db = openDB('together-diary-v1',1,{upgrade(d){d.createObjectStore('records',{keyPath:'key'});d.createObjectStore('blobs',{keyPath:'key'});d.createObjectStore('meta')}});
+const key=(ns:string,id:string)=>`${ns}:${id}`;
+export async function getRecords(ns:string):Promise<LocalRecord[]>{return (await (await db).getAll('records')).filter(v=>v.ns===ns).map(v=>v.value)}
+export async function putLocal(ns:string,value:LocalRecord){await (await db).put('records',{key:key(ns,value.id),ns,value})}
+export async function putMany(ns:string,values:LocalRecord[]){const tx=(await db).transaction('records','readwrite');for(const value of values)await tx.store.put({key:key(ns,value.id),ns,value});await tx.done}
+export async function dropRecord(ns:string,id:string){await (await db).delete('records',key(ns,id))}
+export async function saveBlob(ns:string,id:string,blob:Blob){await (await db).put('blobs',{key:key(ns,id),ns,id,blob})}
+export async function getBlob(ns:string,id:string):Promise<Blob|undefined>{return (await (await db).get('blobs',key(ns,id)))?.blob}
+export async function allBlobs(ns:string):Promise<{id:string;blob:Blob}[]>{return (await (await db).getAll('blobs')).filter(v=>v.ns===ns).map(v=>({id:v.id,blob:v.blob}))}
+export async function setMeta(ns:string,id:string,value:unknown){await (await db).put('meta',value,key(ns,id))}
+export async function getMeta<T>(ns:string,id:string):Promise<T|undefined>{return (await db).get('meta',key(ns,id))}
+export async function commitSync(ns:string,sent:LocalRecord,remote:RecordItem){const tx=(await db).transaction('records','readwrite');const saved=await tx.store.get(key(ns,sent.id));if(saved){const current:LocalRecord=saved.value;const value=current.editId===sent.editId?toLocal(remote):{...current,version:remote.version,baseVersion:remote.version,pending:true};await tx.store.put({...saved,value})}await tx.done}
+export async function markConflict(ns:string,sent:LocalRecord,remote:RecordItem|null){const tx=(await db).transaction('records','readwrite');const saved=await tx.store.get(key(ns,sent.id));if(saved)await tx.store.put({...saved,value:{...saved.value,conflict:remote}});await tx.done}
+export async function clearNamespace(ns:string){const d=await db;for(const name of ['records','blobs'] as const){const tx=d.transaction(name,'readwrite');for(const row of await tx.store.getAll())if(row.ns===ns)await tx.store.delete(row.key);await tx.done}const tx=d.transaction('meta','readwrite');for(const k of await tx.store.getAllKeys())if(String(k).startsWith(ns+':'))await tx.store.delete(k);await tx.done}
+export async function pruneMedia(ns:string){const ids=new Set((await getRecords(ns)).flatMap(r=>r.payload.media||[]).map(m=>m.id));const tx=(await db).transaction('blobs','readwrite');for(const row of await tx.store.getAll())if(row.ns===ns&&!ids.has(row.id))await tx.store.delete(row.key);await tx.done}
