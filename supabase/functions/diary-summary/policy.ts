@@ -1,0 +1,52 @@
+export function validateSummaryRequest(body: unknown): string[] {
+  const b = body as { ids?: unknown; acknowledged?: unknown };
+  if (!b || b.acknowledged !== true)
+    throw new Error("请先确认将选中日记发送给 DeepSeek");
+  if (
+    !Array.isArray(b.ids) ||
+    b.ids.length < 1 ||
+    b.ids.length > 30 ||
+    b.ids.some(
+      (id) =>
+        typeof id !== "string" ||
+        !/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id),
+    ) ||
+    new Set(b.ids).size !== b.ids.length
+  )
+    throw new Error("请选择 1–30 篇不同的日记");
+  return b.ids;
+}
+type Entry = {
+  id: string;
+  owner_id: string;
+  kind: string;
+  deleted_at: string | null;
+  payload: { title?: unknown; content?: unknown; date?: unknown };
+};
+export function buildDiaryInput(
+  rows: Entry[],
+  ids: string[],
+  uid: string,
+): string {
+  if (
+    rows.length !== ids.length ||
+    rows.some(
+      (r) =>
+        !ids.includes(r.id) ||
+        r.owner_id !== uid ||
+        r.kind !== "diary" ||
+        r.deleted_at !== null,
+    )
+  )
+    throw new Error("部分日记不存在或不属于当前账号");
+  const input = JSON.stringify(
+    rows.map((r) => ({
+      date: typeof r.payload.date === "string" ? r.payload.date : "",
+      title: typeof r.payload.title === "string" ? r.payload.title : "",
+      content: typeof r.payload.content === "string" ? r.payload.content : "",
+    })),
+  );
+  if (input.length > 24000)
+    throw new Error("选中内容超过 24000 字符，请减少日记数量");
+  return input;
+}

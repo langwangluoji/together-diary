@@ -116,11 +116,37 @@ export async function mergeRemote(
   snapshot: LocalRecord,
   remote: RecordItem | null,
 ) {
-  const tx = (await db).transaction("records", "readwrite");
-  const saved = await tx.store.get(key(ns, snapshot.id));
+  const tx = (await db).transaction(["records", "blobs"], "readwrite");
+  const records = tx.objectStore("records"),
+    blobs = tx.objectStore("blobs");
+  const saved = await records.get(key(ns, snapshot.id));
   if (saved && !saved.value.pending && saved.value.editId === snapshot.editId) {
-    if (remote) await tx.store.put({ ...saved, value: toLocal(remote) });
-    else await tx.store.delete(key(ns, snapshot.id));
+    if (remote) await records.put({ ...saved, value: toLocal(remote) });
+    else {
+      await records.delete(key(ns, snapshot.id));
+      const retained = new Set(
+        (await records.getAll())
+          .filter((v) => v.ns === ns)
+          .flatMap((v) => (v.value as LocalRecord).payload.media || [])
+          .map((m) => m.id),
+      );
+      for (const media of snapshot.payload.media || [])
+        if (!media.path.startsWith(ns + "/") && !retained.has(media.id))
+          await blobs.delete(key(ns, media.id));
+    }
   }
   await tx.done;
+}
+export async function cacheAccessibleMedia(ns: string, id: string, blob: Blob) {
+  const tx = (await db).transaction(["records", "blobs"], "readwrite");
+  const visible = (await tx.objectStore("records").getAll()).some(
+    (row) =>
+      row.ns === ns &&
+      !row.value.deleted_at &&
+      row.value.payload.media?.some((m: { id: string }) => m.id === id),
+  );
+  if (visible)
+    await tx.objectStore("blobs").put({ key: key(ns, id), ns, id, blob });
+  await tx.done;
+  return visible;
 }

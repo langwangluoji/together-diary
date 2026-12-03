@@ -47,6 +47,8 @@ type ContextValue = {
   uid: string;
   ns: string;
   ready: boolean;
+  recovery: boolean;
+  finishRecovery: () => void;
   profile: Profile;
   members: Profile[];
   space: Space | null;
@@ -105,6 +107,7 @@ export function download(
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 export function DiaryProvider({ children }: { children: ReactNode }) {
+  const [recovery, setRecovery] = useState(false);
   const [user, setUser] = useState<User | null>(null),
     [ready, setReady] = useState(false),
     [records, setRecords] = useState<LocalRecord[]>([]),
@@ -278,6 +281,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       setReady(true);
     });
     const { data } = cloud.auth.onAuthStateChange((_event, session) => {
+      if (_event === "PASSWORD_RECOVERY") setRecovery(true);
       setUser(session?.user || null);
       setReady(true);
     });
@@ -458,7 +462,10 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       for (const key of Object.keys(localStorage))
         if (key.startsWith("draft:" + ns + ":")) localStorage.removeItem(key);
     }
-    if (cloud) await cloud.auth.signOut();
+    if (cloud) {
+      const { error } = await cloud.auth.signOut();
+      throwError(error);
+    }
     setUser(null);
   }
   async function signIn(email: string) {
@@ -523,10 +530,18 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       .from("diary-media")
       .createSignedUrl(media.path, 60);
     throwError(e);
-    return data!.signedUrl;
+    const response = await fetch(data!.signedUrl);
+    if (!response.ok) throw new Error("照片下载失败");
+    const downloaded = await response.blob();
+    if (
+      identity.current !== ns ||
+      !(await db.cacheAccessibleMedia(ns, media.id, downloaded))
+    )
+      throw new Error("照片的访问权限已变化");
+    return URL.createObjectURL(downloaded);
   }
   async function backup() {
-    const current = await db.getRecords(ns);
+    const current = (await db.getRecords(ns)).filter((r) => !r.deleted_at);
     const blobs: { id: string; data: string }[] = [];
     for (const m of current.flatMap((r) => r.payload.media || [])) {
       if (blobs.some((b) => b.id === m.id)) continue;
@@ -689,6 +704,8 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
         uid,
         ns,
         ready: ready && loadedNs === ns,
+        recovery,
+        finishRecovery: () => setRecovery(false),
         profile:
           loadedNs === ns
             ? profile

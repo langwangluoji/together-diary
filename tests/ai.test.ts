@@ -1,0 +1,58 @@
+import { it, expect } from "vitest";
+import {
+  validateSummaryRequest,
+  buildDiaryInput,
+} from "../supabase/functions/diary-summary/policy";
+it("requires explicit transfer acknowledgement", () =>
+  expect(() =>
+    validateSummaryRequest({ ids: [crypto.randomUUID()] }),
+  ).toThrow());
+it("rejects duplicate ids and over-limit requests", () => {
+  const id = crypto.randomUUID();
+  expect(() =>
+    validateSummaryRequest({ ids: [id, id], acknowledged: true }),
+  ).toThrow();
+  expect(() =>
+    validateSummaryRequest({
+      ids: Array.from({ length: 31 }, () => crypto.randomUUID()),
+      acknowledged: true,
+    }),
+  ).toThrow();
+});
+it("only permits own diary records and never includes media", () => {
+  const id = crypto.randomUUID(),
+    r = {
+      id,
+      owner_id: "me",
+      kind: "diary",
+      deleted_at: null,
+      payload: {
+        title: "今天",
+        content: "散步",
+        media: [{ path: "private.jpg" }],
+      },
+    };
+  expect(buildDiaryInput([r], [id], "me")).not.toContain("private.jpg");
+  expect(() =>
+    buildDiaryInput([{ ...r, owner_id: "partner" }], [id], "me"),
+  ).toThrow();
+});
+it("rejects missing and oversized diary data", () => {
+  const id = crypto.randomUUID();
+  expect(() => buildDiaryInput([], [id], "me")).toThrow();
+  expect(() =>
+    buildDiaryInput(
+      [
+        {
+          id,
+          owner_id: "me",
+          kind: "diary",
+          deleted_at: null,
+          payload: { title: "长文", content: "字".repeat(24001) },
+        },
+      ],
+      [id],
+      "me",
+    ),
+  ).toThrow();
+});

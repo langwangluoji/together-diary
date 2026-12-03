@@ -88,6 +88,7 @@ create function public.apply_record(p_record jsonb,p_expected_version integer) r
 declare old public.records; result public.records; rid uuid; own uuid:=auth.uid(); shared boolean; item jsonb; media_path text; new_space uuid; new_payload jsonb:=p_record->'payload'; new_kind text:=p_record->>'kind'; new_visibility text:=p_record->>'visibility'; field_name text;
 begin
  if own is null then raise exception '请先登录';end if;
+ if p_expected_version is null or p_expected_version<0 then raise exception 'VERSION_REQUIRED';end if;
  rid:=(p_record->>'id')::uuid;
  perform pg_advisory_xact_lock(hashtextextended(rid::text,1));
  select * into old from public.records where id=rid for update;
@@ -131,6 +132,7 @@ begin
  end if;
  if old.id is null or old.owner_id=own then
   for item in select * from jsonb_array_elements(coalesce(new_payload->'media','[]')) loop
+   if jsonb_typeof(item->'id') is distinct from 'string' or (item->>'id') !~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' or jsonb_typeof(item->'name') is distinct from 'string' or coalesce(item->>'mime','') not in('image/jpeg','image/png','image/webp') then raise exception '图片元数据格式不正确';end if;
    media_path:=item->>'path';
    if media_path is null or split_part(media_path,'/',1)<>own::text or media_path like '%..%' or media_path !~ '^[0-9a-f-]+/[0-9a-f-]+\.(jpg|png|webp)$' then raise exception '图片归属不正确';end if;
   end loop;

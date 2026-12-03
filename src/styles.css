@@ -1219,4 +1219,23 @@ html[data-theme="night"] .secondary {
   }
 }
 
-[hidden] { display: none !important; }
+[hidden] {
+  display: none !important;
+}
+.ai-selection {
+  max-height: 270px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  padding: 15px;
+  border-radius: 8px;
+  margin: 18px 0;
+}
+.ai-selection .checkbox {
+  margin-bottom: 12px;
+}
+.ai-selection span {
+  overflow-wrap: anywhere;
+}
+.settings-card h2 svg {
+  vertical-align: middle;
+}

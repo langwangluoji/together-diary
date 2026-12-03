@@ -1,6 +1,12 @@
 import "fake-indexeddb/auto";
 import { it, expect } from "vitest";
-import { getRecords, putLocal, mergeRemote } from "../src/lib/db";
+import {
+  getRecords,
+  putLocal,
+  mergeRemote,
+  saveBlob,
+  getBlob,
+} from "../src/lib/db";
 import { makeRecord, copyPayload } from "../src/lib/model";
 it("remote refresh cannot overwrite a concurrent local edit", async () => {
   const original = makeRecord(
@@ -52,4 +58,35 @@ it("backup coupon copies restart as unclaimed gifts", () => {
       claimedBy: "old",
     }),
   ).toEqual({ title: "gift", status: "issued" });
+});
+it("removes inaccessible partner photo bytes without deleting own draft photos", async () => {
+  const ns = "photo-reader";
+  const partner = {
+    id: "partner-photo",
+    path: "partner/photo.jpg",
+    name: "photo",
+    mime: "image/jpeg",
+  };
+  const own = {
+    id: "own-draft",
+    path: ns + "/draft.jpg",
+    name: "draft",
+    mime: "image/jpeg",
+  };
+  const r = {
+    ...makeRecord(
+      "photo",
+      { title: "shared", media: [partner] },
+      "partner",
+      "space",
+      "couple",
+    ),
+    pending: false,
+  };
+  await putLocal(ns, r);
+  await saveBlob(ns, partner.id, new Blob(["partner"]));
+  await saveBlob(ns, own.id, new Blob(["draft"]));
+  await mergeRemote(ns, r, null);
+  expect(await getBlob(ns, partner.id)).toBeUndefined();
+  expect(await getBlob(ns, own.id)).toBeTruthy();
 });

@@ -1,3 +1,5 @@
+import { AiSettings, AiSummary } from "./components/AiSummary";
+import { AccountPanel } from "./components/AccountPanel";
 import { weekDays, markdownExport } from "./lib/views";
 import { FocusTimer } from "./components/FocusTimer";
 import { useEffect, useState } from "react";
@@ -88,6 +90,7 @@ export function DiaryApp() {
   );
 }
 export default function App() {
+  const [aiOpen, setAiOpen] = useState(false);
   const d = useDiary();
   const [page, setPage] = useState(
       location.hash.startsWith("#invite=") ? "settings" : "home",
@@ -107,6 +110,9 @@ export default function App() {
     [mood, setMood] = useState(""),
     [diaryMonth, setDiaryMonth] = useState(""),
     [scheduleStatus, setScheduleStatus] = useState("all");
+  useEffect(() => {
+    if (d.recovery) setPage("settings");
+  }, [d.recovery]);
   const rows = d.records.filter((r) => !r.deleted_at);
   const run = async (fn: () => Promise<unknown>, success = "") => {
     try {
@@ -709,6 +715,15 @@ export default function App() {
                   </button>
                 </div>
               )}
+              {page === "diary" && (
+                <button
+                  className="secondary"
+                  disabled={!d.user}
+                  onClick={() => setAiOpen(true)}
+                >
+                  AI 总结（本人日记）
+                </button>
+              )}
               <div className="toolbar">
                 <label className="search">
                   <Search size={17} />
@@ -824,6 +839,7 @@ export default function App() {
           两人日记 <Heart size={11} /> 把生活写给彼此
         </footer>
       </main>
+      {aiOpen && <AiSummary close={() => setAiOpen(false)} />}
       {editor && (
         <Editor
           key={editor.old?.id || editor.kind}
@@ -1225,10 +1241,7 @@ function SettingsPage({
   run: (f: () => Promise<unknown>, s?: string) => Promise<void>;
 }) {
   const d = useDiary();
-  const [email, setEmail] = useState(""),
-    [otp, setOtp] = useState(""),
-    [password, setPassword] = useState(""),
-    [nickname, setNickname] = useState(d.profile.nickname),
+  const [nickname, setNickname] = useState(d.profile.nickname),
     [allow, setAllow] = useState(d.profile.allow_partner_edit),
     [name, setName] = useState(d.space?.name || "我们的日记"),
     [start, setStart] = useState(d.space?.start_date || ""),
@@ -1297,87 +1310,8 @@ function SettingsPage({
             保存资料
           </button>
         </section>
-        <section className="settings-card">
-          <h2>账号与同步</h2>
-          {!d.configured ? (
-            <p>
-              当前为本地模式，日记保存在这个浏览器。云服务配置完成后，可登录并自动同步。
-            </p>
-          ) : d.user ? (
-            <>
-              <p>{d.user.email}</p>
-              <button
-                className="secondary"
-                onClick={() => void run(d.sync, "同步已检查")}
-              >
-                立即同步
-              </button>
-              <button
-                className="text-button"
-                onClick={() => void run(() => d.signOut(true))}
-              >
-                退出并清除此账号设备缓存
-              </button>
-              <button
-                className="text-button"
-                onClick={() => {
-                  if (confirm("将本地模式内容复制到账号，均设为仅自己可见？"))
-                    void run(d.importLocal, "本地内容已导入");
-                }}
-              >
-                导入本地模式内容
-              </button>
-            </>
-          ) : (
-            <>
-              <label>
-                邮箱
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-              <button
-                className="primary"
-                onClick={() =>
-                  void run(() => d.signIn(email), "登录邮件已发送，请查看邮箱")
-                }
-              >
-                发送登录邮件
-              </button>
-              <label>
-                邮件验证码
-                <input value={otp} onChange={(e) => setOtp(e.target.value)} />
-              </label>
-              <button
-                className="secondary"
-                onClick={() => void run(() => d.verify(email, otp))}
-              >
-                验证登录
-              </button>
-              <details>
-                <summary>使用已有账号密码</summary>
-                <label>
-                  密码
-                  <input
-                    type="password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                </label>
-                <button
-                  className="secondary"
-                  onClick={() =>
-                    void run(() => d.passwordSignIn(email, password))
-                  }
-                >
-                  登录
-                </button>
-              </details>
-            </>
-          )}
-        </section>
+        <AccountPanel />
+        <AiSettings />
         <section className="settings-card">
           <h2>两人空间</h2>
           <label>

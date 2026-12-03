@@ -118,3 +118,33 @@ it("unpair makes shared records private to authors", async () => {
   );
   expect(result.rows).toHaveLength(0);
 });
+it("rejects a null expected version and malformed photo metadata", async () => {
+  const value = {
+    id: crypto.randomUUID(),
+    owner_id: a,
+    kind: "diary",
+    visibility: "private",
+    payload: { title: "check" },
+  };
+  await expect(
+    asUser(a, `select public.apply_record('${JSON.stringify(value)}',null)`),
+  ).rejects.toThrow();
+  const bad = {
+    ...value,
+    id: crypto.randomUUID(),
+    payload: {
+      title: "check",
+      media: [
+        {
+          path: a + "/12345678-1234-1234-1234-123456789abc.jpg",
+          id: { bad: true },
+          name: { bad: true },
+          mime: "image/jpeg",
+        },
+      ],
+    },
+  };
+  await expect(
+    asUser(a, `select public.apply_record('${JSON.stringify(bad)}',0)`),
+  ).rejects.toThrow();
+});
