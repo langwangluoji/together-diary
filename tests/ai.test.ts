@@ -1,6 +1,7 @@
 import { it, expect } from "vitest";
 import {
   validateSummaryRequest,
+  readLimitedBody,
   buildDiaryInput,
 } from "../supabase/functions/diary-summary/policy";
 it("requires explicit transfer acknowledgement", () =>
@@ -56,3 +57,4 @@ it("rejects missing and oversized diary data", () => {
     ),
   ).toThrow();
 });
+it('limits streamed request bodies even without a Content-Length header',async()=>{const request=new Request('https://example.test',{method:'POST',body:'x'.repeat(8001)});await expect(readLimitedBody(request,8000)).rejects.toThrow('请求过大')});

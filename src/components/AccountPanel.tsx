@@ -1,3 +1,4 @@
+import {authMessage} from "../lib/auth-message";
 import { useState } from "react";
 import { cloud, throwError } from "../lib/cloud";
 import { useDiary } from "../lib/store";
@@ -17,7 +18,7 @@ export function AccountPanel() {
       await fn();
       setMessage(success);
     } catch (e) {
-      setMessage(e instanceof Error ? e.message : String(e));
+      setMessage(authMessage(e));
     } finally {
       setBusy(false);
       setPassword("");
