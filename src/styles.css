@@ -1218,3 +1218,5 @@ html[data-theme="night"] .secondary {
     background: #302934;
   }
 }
+
+[hidden] { display: none !important; }

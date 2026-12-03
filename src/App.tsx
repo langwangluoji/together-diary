@@ -363,7 +363,7 @@ export default function App() {
               Boolean(d.space && r.space_id === d.space.id),
               d.members.find((m) => m.id === r.owner_id)?.allow_partner_edit,
             ) &&
-              r.kind !== "todo" &&
+              (owner || r.kind !== "todo") &&
               !(r.kind === "coupon" && p.status !== "issued") && (
                 <button
                   className="small"
