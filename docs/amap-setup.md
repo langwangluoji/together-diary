@@ -1,5 +1,9 @@
 # 高德内嵌地图配置
 
+当前代理：`https://together-diary-map.3516118180.workers.dev/_AMapService`。Cloudflare Worker 已部署，完整代理坐标转换返回成功，本地真实浏览器已显示高德底图。安全密钥仍仅保存在 Supabase；Worker 不保存账号凭据或坐标日志。以下早期 Supabase 根路径限制已通过 Worker 解决。
+
+网络注意：本机 curl/浏览器网络可访问 workers.dev，Python 直连曾超时；荣耀、小米的实际移动网络尚需验证。若 workers.dev 在手机网络不可达，应给 Worker 绑定可访问的自有域名，不能把代理部署成功当成所有网络都可达。
+
 ## 实际接入验证状态（2026-12-04）
 
 凭据及服务端坐标转换已真实验证成功，返回 `status=1, info=ok`。当前官方 JS SDK 使用 `/v3/assistant/coordinate/convert`、分号分隔坐标，并携带 `platform=JS`。

@@ -676,7 +676,7 @@ export function TracksPage() {
             <Navigation size={40} />
             <h2>下一次见面，地图上见</h2>
             <p>
-              开启后加载 OpenStreetMap 底图。位置只在你们绑定的两人空间内共享。
+              开启后加载地图服务，地图服务商将处理视野及显示坐标。位置分享仅限你们绑定的两人空间。
             </p>
             <button className="primary" onClick={() => setMapAllowed(true)}>
               打开地图

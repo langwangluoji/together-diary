@@ -13,7 +13,7 @@ export async function loadAMap(): Promise<AMapAPI> {
   const serviceHost = import.meta.env.VITE_AMAP_SERVICE_HOST;
   if (!key || !serviceHost) throw new Error("高德地图尚未配置");
   const url = new URL(serviceHost);
-  if (url.protocol !== "https:" || !url.pathname.endsWith("/_AMapService"))
+  if (url.protocol !== "https:" || url.pathname !== "/_AMapService" || url.search || url.hash)
     throw new Error("高德地图代理配置不正确");
   (
     window as Window & { _AMapSecurityConfig?: { serviceHost: string } }
