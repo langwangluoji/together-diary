@@ -9,14 +9,10 @@ const weatherIcons: Record<string, string> = {
 export function DiaryFields({
   payload: p,
   field,
-  visibility,
-  setVisibility,
   hasSpace,
 }: {
   payload: Payload;
   field: (key: keyof Payload, value: unknown) => void;
-  visibility: "private" | "couple";
-  setVisibility: (v: "private" | "couple") => void;
   hasSpace: boolean;
 }) {
   const [panel, setPanel] = useState<"mood" | "weather" | null>(null);
@@ -154,7 +150,7 @@ export function DiaryFields({
           <span>更多选项</span>
           <span>
             {p.date || "未选日期"} ·{" "}
-            {visibility === "couple" ? "两人可见" : "仅自己"}
+            {hasSpace ? "自动共享给伴侣" : "绑定空间后自动共享"}
           </span>
         </summary>
         <div className="form-row">
@@ -166,20 +162,7 @@ export function DiaryFields({
               onChange={(e) => field("date", e.target.value)}
             />
           </label>
-          <label>
-            谁可以看
-            <select
-              value={visibility}
-              onChange={(e) =>
-                setVisibility(e.target.value as "private" | "couple")
-              }
-            >
-              <option value="private">仅自己</option>
-              <option value="couple" disabled={!hasSpace}>
-                两人共享{!hasSpace ? "（先创建空间）" : ""}
-              </option>
-            </select>
-          </label>
+
         </div>
         <label>
           标签（可不填）

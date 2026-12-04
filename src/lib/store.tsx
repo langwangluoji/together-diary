@@ -1,6 +1,7 @@
 import { isNative } from "../features/tracks/native";
 import { revokeLatestUpload } from "../features/tracks/native-upload";
 import { publicSite } from "./site-url";
+import { shareOwnDiary } from './diary-sharing';
 import { ownBackupRecords } from "./private-backup";
 import { forEachSync, readPages } from "./sync";
 import {
@@ -177,6 +178,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       members: ps,
       space: ss?.[0] || null,
     });
+    return (ss?.[0] || null) as Space | null;
   }, [user, ns]);
   const sync = useCallback(async () => {
     if (!user || !cloud) {
@@ -193,7 +195,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
     setError("");
     const runNs = ns;
     try {
-      await loadContext();
+      const currentSpace = await loadContext();
       const remote = await readPages<RecordItem>(async (after) => {
         let query = cloud!.from("records").select("*").order("id").limit(500);
         if (after) query = query.gt("id", after);
@@ -261,6 +263,18 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       }
       // Drafts may reference blobs before their first record save; retain them.
       if (identity.current !== runNs) return;
+      if (currentSpace && !currentSpace.closed_at) {
+        for (const record of await db.getRecords(runNs)) {
+          if (identity.current !== runNs) return;
+          // An open editor owns its draft and will apply the new scope on save.
+          if (record.pending || localStorage.getItem('draft:' + runNs + ':' + record.id)) continue;
+          const shared = shareOwnDiary(record, user.id, currentSpace.id);
+          if (shared) {
+            try { await db.saveEdit(runNs, shared, record); syncAgain.current.add(runNs); }
+            catch(e) { rowErrors.push(message(e)); }
+          }
+        }
+      }
       await refresh();
       const pending = (await db.getRecords(runNs)).some((r) => r.pending);
       setStatus(rowErrors.length ? "error" : pending ? "pending" : "synced");
@@ -362,6 +376,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
     visibility: "private" | "couple" = "private",
     old?: LocalRecord,
   ) {
+    if (kind === 'diary') visibility = space ? 'couple' : 'private';
     validatePayload(payload);
     if (!payload.title.trim()) throw new Error("请写一个标题");
     if (payload.title.length > 300) throw new Error("标题最多 300 字");

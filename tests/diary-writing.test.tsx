@@ -9,7 +9,7 @@ import {
   screen,
 } from "@testing-library/react";
 import { DiaryApp } from "../src/App";
-const api = vi.hoisted(() => ({ save: vi.fn() }));
+const api = vi.hoisted(() => ({ save: vi.fn(), space: null as null | { id: string } }));
 vi.mock("../src/lib/store", () => ({
   useDiary: () => ({
     ns: "writing-ui",
@@ -19,7 +19,7 @@ vi.mock("../src/lib/store", () => ({
     profile: { nickname: "我" },
     members: [],
     status: "local",
-    space: null,
+    space: api.space,
     user: null,
     save: api.save,
     setError: vi.fn(),
@@ -28,6 +28,7 @@ vi.mock("../src/lib/store", () => ({
 }));
 afterEach(() => {
   cleanup();
+  api.space = null;
   vi.useRealTimers();
   localStorage.clear();
   vi.clearAllMocks();
@@ -107,4 +108,14 @@ it("closing an untouched editor creates no record and removes the empty draft", 
   });
   expect(api.save).not.toHaveBeenCalled();
   expect(localStorage.getItem("draft:writing-ui:diary")).toBeNull();
+});
+
+it('shares new diaries automatically in a bound space without a privacy selector', async()=>{
+ api.space={id:'couple-space'};
+ open();
+ fireEvent.change(screen.getByRole('textbox',{name:'正文'}),{target:{value:'今天也想和你分享'}});
+ await pause();
+ expect(api.save.mock.calls.at(-1)[2]).toBe('couple');
+ expect(screen.queryByLabelText('谁可以看')).toBeNull();
+ expect(screen.getByText(/自动共享给伴侣/)).toBeTruthy();
 });

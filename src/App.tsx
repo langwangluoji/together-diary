@@ -767,7 +767,7 @@ export default function App() {
                   <option value="all">所有内容</option>
                   <option value="mine">我写的</option>
                   <option value="couple">两人共享</option>
-                  <option value="private">仅自己可见</option>
+                  {page !== "diary" && <option value="private">仅自己可见</option>}
                 </select>
               </div>
               {page === "schedule" && (
@@ -1017,7 +1017,7 @@ function Editor({
     }
   });
   const [vis, setVis] = useState<"private" | "couple">(
-      draft?.visibility || old?.visibility || "private",
+      kind === "diary" ? (d.space ? "couple" : "private") : draft?.visibility || old?.visibility || "private",
     ),
     [busy, setBusy] = useState(false);
   const [initial] = useState<LocalRecord>(() => draft?.record || old ||
@@ -1100,7 +1100,7 @@ function Editor({
           }}
         >
           <div className="editor-scroll">
-          {kind === "diary" ? <DiaryFields payload={p} field={field} visibility={vis} setVisibility={setVis} hasSpace={Boolean(d.space)}/> : <>
+          {kind === "diary" ? <DiaryFields payload={p} field={field} hasSpace={Boolean(d.space)}/> : <>
           <label>
             标题
             <input
