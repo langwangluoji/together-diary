@@ -38,7 +38,7 @@ jobs:
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
       - name: Assemble debug APK
         working-directory: android
-        run: bash gradlew assembleDebug assembleDebugAndroidTest
+        run: bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: together-diary-android-TEST-debug
@@ -53,4 +53,4 @@ jobs:
         with:
           api-level: 35
           arch: x86_64
-          script: cd android && bash gradlew connectedDebugAndroidTest
+          script: cd android && bash gradlew :app:connectedDebugAndroidTest
