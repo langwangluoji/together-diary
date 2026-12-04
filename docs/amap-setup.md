@@ -1,5 +1,11 @@
 # 高德内嵌地图配置
 
+## 实际接入验证状态（2026-12-04）
+
+凭据及服务端坐标转换已真实验证成功，返回 `status=1, info=ok`。当前官方 JS SDK 使用 `/v3/assistant/coordinate/convert`、分号分隔坐标，并携带 `platform=JS`。
+
+浏览器实际加载发现：SDK 要求 `serviceHost` 中 `/_AMapService` 为一级路由，Supabase 的 `/functions/v1/amap-proxy/_AMapService` 会触发路径错误。因此下面原有 Supabase 地址配置仅供接口验证，**不能作为最终 JS SDK serviceHost 发布**。待配置独立根路径代理（建议 Cloudflare Worker）后再进行网页及 Android 的实际加载验收。当前高德分支尚未合并 main，线上仍为原地图。
+
 网页和 Android WebView 使用官方 JS API 2.0，使用同一套地图组件。默认样式；保留双方配色、轨迹、精度范围和视角按钮。原始账号数据保持 WGS84，显示时通过官方接口分批转换为高德坐标，每批最多 40 点。
 
 ## 配置
