@@ -21,6 +21,11 @@ vi.mock("../src/lib/store", () => ({
   }),
   download: vi.fn(),
 }));
+vi.mock("../src/features/relay/account-keys", () => ({ownKey:vi.fn().mockResolvedValue("managed-test-key"),accountKeys:vi.fn().mockResolvedValue(["managed-test-key"]),withKeys:vi.fn(),rememberLegacy:vi.fn()}));
+vi.mock("../src/features/tracks/couple", () => ({
+ loadCouple:vi.fn().mockResolvedValue({share_live:false,share_history:false,own_point:null,partner:null,note:"",note_at:null}),
+ publishPosition:vi.fn().mockResolvedValue(undefined),shareCouple:vi.fn(),checkIn:vi.fn()
+}));
 vi.mock("../src/features/tracks/native", () => ({
   isNative: false,
   nativeRecorder: {},
@@ -75,13 +80,16 @@ it("does not request location until explicit start, rejects late callback after 
   await Promise.resolve();
   expect(state.save).not.toHaveBeenCalled();
 });
-it("starts with sharing and network tiles off", () => {
+it("starts automatic account sync without requesting location or sharing", async () => {
   render(<TracksPage />);
-  expect(screen.getByRole("checkbox").checked).toBe(false);
+  expect((screen.getByLabelText("共享最新位置") as HTMLInputElement).checked).toBe(false);
+  expect((screen.getByLabelText("共享历史路线") as HTMLInputElement).checked).toBe(false);
+  await waitFor(()=>expect(screen.getByText("已同步到账号")).toBeTruthy());
+  expect(screen.queryByLabelText("我的恢复口令")).toBeNull();
   expect(screen.getByText("打开地图")).toBeTruthy();
   expect(
     screen.getByText(
-      "网页定位需要保持网站打开。安卓 App 可在锁屏后继续本地记录。",
+      "网页关闭后停止定位；已保存轨迹会在下次打开时自动同步。",
     ),
   ).toBeTruthy();
 });

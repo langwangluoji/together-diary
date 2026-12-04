@@ -6,7 +6,10 @@ import {
   Play,
   Download,
   Cloud,
-  Shield,
+  Heart,
+  RefreshCw,
+  ChevronLeft,
+  ChevronRight,
   Navigation,
 } from "lucide-react";
 import { useDiary, download } from "../../lib/store";
@@ -31,6 +34,10 @@ import {
   readRelay,
   acknowledgeRelay,
 } from "../relay/client";
+import { accountKeys, ownKey, withKeys, rememberLegacy } from "../relay/account-keys";
+import { loadCouple, shareCouple, publishPosition, checkIn } from "./couple";
+import type { CoupleState } from "./couple";
+import { latestPoint, coupleDistance, positionTime } from "./presence";
 const TrackMap = lazy(() => import("./TrackMap"));
 export function TracksPage() {
   const d = useDiary(),
@@ -43,8 +50,11 @@ export function TracksPage() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [key, setKey] = useState(""),
-    [partnerKey, setPartnerKey] = useState(""),
-    [autoSync, setAutoSync] = useState(false),
+    [couple, setCouple] = useState<CoupleState | null>(null),
+    [view, setView] = useState<"now" | "history">("now"),
+    [syncStatus, setSyncStatus] = useState("等待联网同步"),
+    [now, setNow] = useState(Date.now()),
+    [focus, setFocus] = useState({target:"both",nonce:0}),
     [position, setPosition] = useState(100),
     [playing, setPlaying] = useState(false);
   const live = useRef(true),
@@ -175,7 +185,7 @@ export function TracksPage() {
         setRecording(true);
         setMessage(
           isNative
-            ? "后台记录已启动；返回此页面可将本地轨迹同步到云端"
+            ? "已开始记录；最新位置后台更新，历史轨迹回到 App 后自动同步"
             : "前台定位已开启，关闭网页会停止记录",
         );
       }
@@ -201,16 +211,26 @@ export function TracksPage() {
   }
   async function synchronize() {
     if (syncing.current || !d.user) return;
-    if (key.length < 12) {
-      setMessage("请填写至少 12 个字符的恢复口令，用于加密轨迹");
-      return;
-    }
     syncing.current = true;
-    setBusy(true);
+    setSyncStatus("正在同步…");
     try {
       await pullNative();
-      let sent = 0,
-        received = 0;
+      const secret = await ownKey(d.uid, "track");
+      if (!active()) return;
+      const local = await listPoints(d.ns);
+      const latest = latestPoint(local.filter(p=>p.ownerId===d.uid));
+      if (latest) await publishPosition(d.uid,latest);
+      const state = await loadCouple(d.uid);
+      if (!active()) return;
+      setCouple(state);
+      const remote = await listRelay("track");
+      const allowed = new Set(remote.filter(i=>i.can_receive).map(i=>i.owner_id));
+      for(const owner of new Set(local.filter(p=>p.ownerId!==d.uid).map(p=>p.ownerId))) {
+        if(!allowed.has(owner)) await forgetPartner(d.ns,owner);
+      }
+      let legacyCount=0;
+      const keys = new Map<string,string[]>([[d.uid,await accountKeys(d.uid,"track",d.uid)]]);
+
       for (let i = 0; i < 10 && active(); i++) {
         const batch = await nextBatch(d.ns, d.uid);
         if (!batch) break;
@@ -221,7 +241,7 @@ export function TracksPage() {
             d.uid,
             "track",
             { format: "together-tracks", version: 1, points: batch.points },
-            key,
+            secret,
             batch.id,
           );
           prepared = (await prepareBatch(
@@ -235,21 +255,26 @@ export function TracksPage() {
         await putRelay(prepared);
         await completeBatch(d.ns, d.uid, batch.id);
         await markReceived(d.ns, d.uid, batch.id, prepared.sha256);
-        sent += batch.points.length;
+
       }
-      for (const item of await listRelay("track")) {
+      for (const item of remote) {
+        if(item.owner_id!==d.uid && !item.can_receive) continue;
         if (!active()) return;
         if (await hasReceived(d.ns, item.id, item.sha256)) {
           if (item.can_receive) await acknowledgeRelay(item, "received", d.uid);
           continue;
         }
-        const pass = item.owner_id === d.uid ? key : partnerKey;
-        if (!pass) continue;
-        const payload = await readRelay<{
-          format: string;
-          version: number;
-          points: unknown[];
-        }>(item, pass);
+        if(!keys.has(item.owner_id)) keys.set(item.owner_id,await accountKeys(item.owner_id,"track",d.uid));
+        const pass=keys.get(item.owner_id);
+        let payload: {format:string;version:number;points:unknown[]};
+        try {
+          payload=await withKeys(pass||[],secret=>readRelay(item,secret));
+        } catch(error) {
+          if(error instanceof DOMException && error.name === "OperationError" || !pass) {
+            legacyCount++; continue;
+          }
+          throw error;
+        }
         if (
           payload.format !== "together-tracks" ||
           payload.version !== 1 ||
@@ -261,36 +286,40 @@ export function TracksPage() {
         if (!active()) return;
         if (item.can_receive) await acknowledgeRelay(item, "received", d.uid);
         await markReceived(d.ns, item.owner_id, item.id, item.sha256);
-        received += payload.points.length;
+
       }
       if (active()) {
         await refresh();
-        setMessage(
-          `已上传 ${sent} 个点，读取 ${received} 个点（重复点自动合并）`,
-        );
+        setSyncStatus(legacyCount?`已同步 · ${legacyCount} 份旧档待恢复`:"已同步到账号");
+        if(legacyCount) setMessage("旧版加密轨迹需要在高级设置中输入一次原口令恢复。新记录已自动同步。");
       }
     } catch (e) {
-      if (active()) setMessage(e instanceof Error ? e.message : String(e));
+      if (active()) {
+        setSyncStatus(navigator.onLine?"同步待重试":"离线 · 已保存在本机");
+        setMessage(e instanceof Error ? e.message : String(e));
+      }
     } finally {
       syncing.current = false;
-      if (active()) setBusy(false);
     }
   }
   const syncRef = useRef(synchronize);
   syncRef.current = synchronize;
   useEffect(() => {
-    if (!autoSync) return;
+    if (!d.user) return;
     const run = () => {
       if (navigator.onLine) void syncRef.current();
     };
     run();
     const timer = setInterval(run, 30000);
+    window.addEventListener("focus", run);
     window.addEventListener("online", run);
     return () => {
       clearInterval(timer);
       window.removeEventListener("online", run);
+      window.removeEventListener("focus", run);
     };
-  }, [autoSync]);
+  }, [d.uid, !!d.user]);
+  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),15000);return ()=>clearInterval(timer);},[]);
   const selected = useMemo(
     () =>
       selectPoints(
@@ -333,7 +362,6 @@ export function TracksPage() {
         (n, id) => n + trackDistance(selected.filter((p) => p.ownerId === id)),
         0,
       ) / 1000,
-    last = shown.at(-1),
     pending = points.filter((p) => p.ownerId === d.uid && p.pending).length;
   async function importFile(file: File) {
     try {
@@ -355,301 +383,55 @@ export function TracksPage() {
       if (active()) setMessage(e instanceof Error ? e.message : String(e));
     }
   }
+  const ownLatest = latestPoint([...points.filter(p=>p.ownerId===d.uid), ...(couple?.own_point?[{...couple.own_point,ownerId:d.uid,ns:d.ns,pending:false}]:[])]);
+  const partnerLatest = couple?.partner?.point ? {...couple.partner.point,ownerId:couple.partner.id,ns:d.ns,pending:false}:null;
+  const livePoints = [ownLatest,partnerLatest].filter((p):p is StoredPoint=>!!p);
+  const meters = coupleDistance(ownLatest,partnerLatest,now);
+  const partnerName=d.members?.find(p=>p.id===couple?.partner?.id)?.nickname || "对方";
+  const locate=(target:string)=>{setMapAllowed(true);setView("now");setPlaying(false);setFocus({target,nonce:focus.nonce+1});};
+  async function action(fn:()=>Promise<unknown>,success:string) {
+    setBusy(true);
+    try {await fn();if(!active())return;setCouple(await loadCouple(d.uid));if(active())setMessage(success);}
+    catch(e){if(active())setMessage(e instanceof Error?e.message:String(e));}
+    finally{if(active())setBusy(false);}
+  }
+  function shiftDay(offset:number) {
+    const date=new Date((day||today())+"T12:00:00");date.setDate(date.getDate()+offset);
+    setDay(`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`);
+    setPlaying(false);setPosition(100);
+  }
   return (
     <section className="tracks-page">
-      <header className="page-heading">
-        <div>
-          <p className="muted">把走过的地方，留在我们之间</p>
-          <h1>我们的足迹</h1>
-        </div>
-        <MapPin size={28} />
-      </header>
-      <div className="track-controls">
-        <label>
-          日期
-          <input
-            aria-label="轨迹日期"
-            type="date"
-            value={day}
-            onChange={(e) => {
-              setDay(e.target.value);
-              setPosition(100);
-              setPlaying(false);
-            }}
-          />
-        </label>
-        <button
-          className="secondary"
-          onClick={() => {
-            setDay("");
-            setPosition(100);
-          }}
-        >
-          人生总览
-        </button>
-        <label>
-          显示
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="both">我们两人</option>
-            <option value="mine">只看我</option>
-            <option value="partner">只看对方缓存</option>
-          </select>
-        </label>
+      <header className="page-heading"><div><p className="muted">各自出发，也知道彼此在哪里</p><h1>我们的足迹</h1></div><MapPin size={28}/></header>
+      <div className="track-topline"><span className="track-sync"><Cloud size={15}/>{d.user?syncStatus:"登录后自动同步"}</span><button className="text-button" disabled={!d.user} onClick={()=>void synchronize()} aria-label="刷新位置与轨迹"><RefreshCw size={16}/>刷新</button></div>
+      <div className="couple-presence">
+        <button className="presence-person mine" onClick={()=>locate("mine")} disabled={!ownLatest}><span className="presence-avatar">我</span><span><strong>{d.profile?.nickname||"我"}</strong><small>{positionTime(ownLatest,now)}</small></span></button>
+        <div className="presence-distance"><Heart size={18}/><strong>{meters===null?"各自精彩":meters<1000?`约 ${Math.round(meters)} 米`:`约 ${(meters/1000).toFixed(1)} 公里`}</strong><small>{meters===null?"等待双方新位置":"两地直线距离"}</small></div>
+        <button className="presence-person partner" onClick={()=>locate("partner")} disabled={!partnerLatest}><span className="presence-avatar">伴</span><span><strong>{partnerName}</strong><small>{couple?.partner?couple.partner.sharing?positionTime(partnerLatest,now):"尚未共享位置":"尚未配对"}</small></span></button>
       </div>
+      {couple?.partner?.note && <p className="partner-note"><Heart size={15}/>{partnerName}：{couple.partner.note}<time>{couple.partner.note_at?new Date(couple.partner.note_at).toLocaleString("zh-CN"):""}</time></p>}
+      <div className="track-view-tabs" role="group" aria-label="地图视图"><button className={view==="now"?"selected":""} onClick={()=>{setView("now");setPlaying(false);}}>现在的位置</button><button className={view==="history"?"selected":""} onClick={()=>setView("history")}>走过的路</button></div>
+      {view==="history" && <div className="track-controls"><button className="icon-button" aria-label="前一天" onClick={()=>shiftDay(-1)}><ChevronLeft size={18}/></button><label>日期<input aria-label="轨迹日期" type="date" value={day} onChange={e=>{setDay(e.target.value);setPosition(100);setPlaying(false);}}/></label><button className="icon-button" aria-label="后一天" onClick={()=>shiftDay(1)}><ChevronRight size={18}/></button><button className="secondary" onClick={()=>{setDay(today());setPosition(100);setPlaying(false);}}>今天</button><button className="secondary" onClick={()=>{setDay("");setPosition(100);setPlaying(false);}}>人生总览</button><label>显示<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="both">我们两人</option><option value="mine">只看我</option><option value="partner">只看对方</option></select></label></div>}
       <div className="track-stage">
-        {mapAllowed ? (
-          <Suspense fallback={<div className="empty">正在打开地图…</div>}>
-            <TrackMap points={shown} ownerId={d.uid} />
-          </Suspense>
-        ) : (
-          <div className="track-map-intro">
-            <Navigation size={40} />
-            <h2>走过的路，慢慢连成故事</h2>
-            <p>
-              打开地图会向 OpenStreetMap
-              请求当前区域的底图。轨迹记录与地图开关相互独立。
-            </p>
-            <button className="primary" onClick={() => setMapAllowed(true)}>
-              打开地图
-            </button>
-          </div>
-        )}
-        <div className="track-legend">
-          <span>● 我的路线</span>
-          <span>┄ 对方授权路线</span>
-        </div>
+        {mapAllowed?<Suspense fallback={<div className="empty">正在打开地图…</div>}><TrackMap points={view==="now"?livePoints:shown} ownerId={d.uid} focus={focus} viewKey={`${view}/${day}/${filter}`} partnerName={partnerName}/></Suspense>:<div className="track-map-intro"><Navigation size={40}/><h2>下一次见面，地图上见</h2><p>开启后加载 OpenStreetMap 底图。位置只向你主动授权的伴侣共享。</p><button className="primary" onClick={()=>setMapAllowed(true)}>打开地图</button></div>}
+        {mapAllowed && <div className="track-map-actions"><button onClick={()=>locate("mine")} disabled={!ownLatest}>看我</button><button onClick={()=>locate("partner")} disabled={!partnerLatest}>看对方</button><button onClick={()=>locate("both")}>看双方</button></div>}
+        <div className="track-legend"><span>● 我</span><span>● {partnerName}</span></div>
       </div>
-      <div className="track-timeline">
-        <button
-          className="icon-button"
-          aria-label={playing ? "暂停回放" : "播放轨迹"}
-          disabled={!selected.length}
-          onClick={() => {
-            if (position >= 100) setPosition(0);
-            setPlaying(!playing);
-          }}
-        >
-          {playing ? <Pause size={20} /> : <Play size={20} />}
-        </button>
-        <input
-          aria-label="轨迹回放进度"
-          type="range"
-          min="0"
-          max="100"
-          value={position}
-          disabled={!selected.length}
-          onChange={(e) => {
-            setPlaying(false);
-            setPosition(Number(e.target.value));
-          }}
-        />
-        <span>
-          {last
-            ? new Date(last.capturedAt).toLocaleTimeString("zh-CN")
-            : "暂无轨迹"}
-        </span>
-      </div>
-      <div className="track-summary">
-        <span>
-          <strong>{selected.length.toLocaleString()}</strong> 个记录点
-        </span>
-        <span>
-          <strong>{km.toFixed(2)}</strong> km · 连续段估算
-        </span>
-        <span>
-          <strong>{pending}</strong> 点待加密同步
-        </span>
-      </div>
-      {last && (
-        <p className="muted">
-          最近记录：{new Date(last.capturedAt).toLocaleString("zh-CN")} · 精度约{" "}
-          {Math.round(last.accuracy)} 米。位置可能已经变化；断档处不连线。
-        </p>
-      )}
+      {view==="history" && <><div className="track-timeline"><button className="icon-button" aria-label={playing?"暂停回放":"播放轨迹"} disabled={!selected.length} onClick={()=>{if(position>=100)setPosition(0);setPlaying(!playing);}}>{playing?<Pause size={20}/>:<Play size={20}/>}</button><input aria-label="轨迹回放进度" type="range" min="0" max="100" value={position} disabled={!selected.length} onChange={e=>{setPlaying(false);setPosition(Number(e.target.value));}}/><span>{shown.at(-1)?new Date(shown.at(-1)!.capturedAt).toLocaleTimeString("zh-CN"):"暂无轨迹"}</span></div><div className="track-summary"><span><strong>{selected.length}</strong> 个记录点</span><span><strong>{km.toFixed(2)}</strong> km · 连续段估算</span><span><strong>{pending}</strong> 点待自动同步</span></div></>}
+      <div className="track-record-bar"><div><strong>{recording?"正在记录我们的日常":"从今天开始，留下足迹"}</strong><p>{isNative?"通知栏可随时停止；最新位置后台更新，历史轨迹回到 App 自动同步。":"网页关闭后停止定位；已保存轨迹会在下次打开时自动同步。"}</p></div><button className={recording?"secondary":"primary"} disabled={busy||!d.user} onClick={()=>void(recording?stop():start())}>{recording?"暂停记录":"允许并开始记录"}</button></div>
       <div className="track-settings-grid">
-        <section className="settings-card">
-          <h2>
-            <Navigation size={20} /> 记录设置
-          </h2>
-          <p>
-            {isNative
-              ? "Android 前台服务会在通知栏显示记录状态，可随时停止。"
-              : "网页定位需要保持网站打开。安卓 App 可在锁屏后继续本地记录。"}
-          </p>
-          <label>
-            记录模式
-            <select
-              disabled={recording || busy}
-              value={mode}
-              onChange={(e) => setMode(e.target.value as "daily" | "trip")}
-            >
-              <option value="daily">日常记录</option>
-              <option value="trip">出行记录 · 更高精度</option>
-            </select>
-          </label>
-          <div className="track-actions">
-            <button
-              className={recording ? "secondary" : "primary"}
-              disabled={busy}
-              onClick={() => void (recording ? stop() : start())}
-            >
-              {recording ? "停止记录" : "允许并开始记录"}
-            </button>
-            <span>{recording ? "正在记录" : "记录已关闭"}</span>
-          </div>
-          <p className="muted">
-            记录只属于本人；分享在“加密归档”中单独授权。地图读取后的坐标以明文保存在本机浏览器或
-            App 网页缓存中，借用设备使用后请退出并清理浏览器站点数据。
-          </p>
-        </section>
-        <section className="settings-card">
-          <h2>
-            <Cloud size={20} /> 加密同步
-          </h2>
-          <label>
-            我的恢复口令
-            <input
-              type="password"
-              autoComplete="off"
-              minLength={12}
-              value={key}
-              onChange={(e) => {
-                setKey(e.target.value);
-                setAutoSync(false);
-              }}
-              placeholder="至少 12 个字符，请妥善保存"
-            />
-          </label>
-          <label>
-            对方提供的恢复口令（可选）
-            <input
-              type="password"
-              autoComplete="off"
-              value={partnerKey}
-              onChange={(e) => setPartnerKey(e.target.value)}
-            />
-          </label>
-          <p className="muted">
-            口令仅在当前页面内存中使用。更换口令不会重加密旧轨迹，历史数据仍需原口令。对方还需授予历史轨迹访问权限。
-          </p>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={autoSync}
-              disabled={!d.user || key.length < 12}
-              onChange={(e) => setAutoSync(e.target.checked)}
-            />{" "}
-            网页打开时每 30 秒自动同步
-          </label>
-          <button
-            className="secondary"
-            disabled={busy || !d.user}
-            onClick={() => void synchronize()}
-          >
-            立即同步
-          </button>
-        </section>
+        <section className="settings-card"><h2><Heart size={19}/>只在我们之间</h2><p>{couple?.partner?"双方分别开启共享，随时可以暂停。":"请先在设置中邀请并绑定伴侣。自己的轨迹仍会自动保存。"}</p><label className="checkbox"><input type="checkbox" aria-label="共享最新位置" checked={couple?.share_live||false} disabled={busy||!couple?.partner} onChange={e=>void action(()=>shareCouple(d.uid,e.target.checked,couple?.share_history||false),"位置共享已更新")}/>共享最新位置</label><label className="checkbox"><input type="checkbox" aria-label="共享历史路线" checked={couple?.share_history||false} disabled={busy||!couple?.partner} onChange={e=>void action(()=>shareCouple(d.uid,couple?.share_live||false,e.target.checked),"历史路线共享已更新")}/>共享历史路线</label><p className="muted">暂停共享后，对方无法再获取新位置。已下载的历史副本无法远程收回。</p></section>
+        <section className="settings-card"><h2><Heart size={19}/>报个平安</h2><p>轻轻点一下，把此刻的状态留给对方。</p><div className="checkin-actions">{["我已到家","出发啦","一切都好"].map(note=><button key={note} className="secondary" disabled={busy||!couple?.partner} onClick={()=>void action(()=>checkIn(d.uid,note),"平安状态已分享给对方")}>{note}</button>)}</div>{couple?.note&&<p className="muted">我的状态：{couple.note} · {couple.note_at?new Date(couple.note_at).toLocaleString("zh-CN"):""}<button className="text-button" disabled={busy} onClick={()=>void action(()=>checkIn(d.uid,""),"已清除状态")}>清除</button></p>}<p className="muted">对方打开网页或 App 时刷新查看，不发送系统推送。</p></section>
       </div>
-      <section className="settings-card">
-        <h2>恢复电脑里的加密足迹</h2>
-        <p>
-          先在上方填写原恢复口令，再选择本人归档目录 track 文件夹中的原名
-          JSON。云端已经回收也可以恢复。
-        </p>
-        <input
-          aria-label="恢复加密足迹"
-          type="file"
-          accept="application/json,.json"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (!f) return;
-            void (async () => {
-              try {
-                if (f.size > 16777216) throw new Error("归档超过 16 MiB");
-                const restored = await restoreTrackArchive(
-                  f.name,
-                  await f.text(),
-                  d.uid,
-                  key,
-                );
-                if (!active()) return;
-                await putPoints(d.ns, d.uid, restored, false);
-                await refresh();
-                setMessage(`已恢复 ${restored.length} 个轨迹点到本机`);
-              } catch (error) {
-                if (active())
-                  setMessage(
-                    error instanceof Error ? error.message : String(error),
-                  );
-              }
-            })();
-          }}
-        />
-      </section>
-      <section className="settings-card">
-        <h2>
-          <Shield size={20} /> 本地导出与恢复
-        </h2>
-        <p>
-          导出的轨迹 JSON
-          为明文，只包含自己的记录。对方已下载的轨迹不能通过撤回授权远程抹除。
-        </p>
-        <div className="track-actions">
-          <button
-            className="secondary"
-            onClick={() =>
-              download(
-                `我的足迹-${today()}.json`,
-                JSON.stringify({
-                  format: "together-tracks",
-                  version: 1,
-                  points: points
-                    .filter((p) => p.ownerId === d.uid)
-                    .map(validatePoint),
-                }),
-              )
-            }
-          >
-            <Download size={16} /> 导出我的轨迹
-          </button>
-          <label className="secondary">
-            导入轨迹
-            <input
-              type="file"
-              accept="application/json,.json"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void importFile(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
-          <button
-            className="secondary"
-            onClick={() =>
-              void Promise.all(
-                [
-                  ...new Set(
-                    points
-                      .filter((p) => p.ownerId !== d.uid)
-                      .map((p) => p.ownerId),
-                  ),
-                ].map((owner) => forgetPartner(d.ns, owner)),
-              )
-                .then(refresh)
-                .catch((e) => setMessage(String(e)))
-            }
-          >
-            清除对方本地缓存
-          </button>
-        </div>
-      </section>
-      {message && (
-        <p className="track-message" role="status">
-          {message}
-        </p>
-      )}
+      <details className="track-advanced"><summary>记录偏好、导出与旧版恢复</summary>
+        <label>记录模式<select disabled={recording||busy} value={mode} onChange={e=>setMode(e.target.value as "daily"|"trip")}><option value="daily">日常 · 更省电</option><option value="trip">出行 · 更密集</option></select></label>
+        <p>登录后使用账号托管密钥自动加密，服务端具备恢复能力。地图缓存由设备保护。最新位置不代表实时追踪保证，请结合采集时间与精度判断。</p>
+        <div className="track-actions"><button className="secondary" onClick={()=>download(`我的足迹-${today()}.json`,JSON.stringify({format:"together-tracks",version:1,points:points.filter(p=>p.ownerId===d.uid).map(validatePoint)}))}><Download size={16}/>导出我的轨迹</button><label>导入轨迹<input type="file" accept="application/json,.json" onChange={e=>{const f=e.target.files?.[0];if(f)void importFile(f);e.target.value="";}}/></label></div>
+        <p className="muted">导出的轨迹是明文文件，请私下保存。旧版恢复使用原口令，新版恢复留空即可。</p><label>旧版恢复口令（可选）<input type="password" autoComplete="off" value={key} onChange={e=>setKey(e.target.value)}/></label>
+        <button className="secondary" disabled={busy||!key||!d.user} onClick={()=>void action(async()=>{let count=0;for(const item of await listRelay("track")){if(item.owner_id!==d.uid)continue;try{const payload=await readRelay<{points:unknown[]}>(item,key);if(!active())return;await putPoints(d.ns,d.uid,payload.points,false);await markReceived(d.ns,d.uid,item.id,item.sha256);count++;}catch(e){if(e instanceof DOMException&&e.name==="OperationError")continue;throw e;}}if(!count)throw new Error("原口令不匹配或没有旧版云端轨迹");await rememberLegacy(d.uid,"track",key);setKey("");await refresh();},"旧版轨迹已恢复，原口令已由账号托管，其他设备可自动读取")}>读取旧版云端轨迹</button>
+        <label>恢复电脑中的加密足迹<input aria-label="恢复加密足迹" type="file" accept="application/json,.json" onChange={e=>{const f=e.target.files?.[0];e.target.value="";if(!f)return;void action(async()=>{if(f.size>16777216)throw new Error("归档超过 16 MiB");const raw=await f.text();const restored=await withKeys(key?[key]:await accountKeys(d.uid,"track",d.uid),secret=>restoreTrackArchive(f.name,raw,d.uid,secret));if(key)await rememberLegacy(d.uid,"track",key);if(!active())return;await putPoints(d.ns,d.uid,restored,false);await refresh();},"已恢复电脑轨迹到本机");}}/></label>
+      </details>
+      {message&&<p className="track-message" role="status">{message}<button className="text-button" aria-label="关闭提示" onClick={()=>setMessage("")}>关闭</button></p>}
     </section>
   );
 }

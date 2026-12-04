@@ -1,7 +1,7 @@
 name: Android APK and device tests
 on:
   push:
-    branches: [main, feat/location-archive]
+    branches: [main, feat/location-archive, feat/account-location]
   workflow_dispatch:
 permissions:
   contents: read
