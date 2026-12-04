@@ -7,7 +7,9 @@ import { isAuthReturn } from './lib/cloud';
 import { useAutosave } from './lib/use-autosave';
 import { weekDays, markdownExport } from "./lib/views";
 import { FocusTimer } from "./components/FocusTimer";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { DiaryFields } from "./components/DiaryFields";
+import { diaryToSave, editableDiary, hasDiaryContent } from "./lib/diary-writing";
 import {
   Heart,
   BookHeart,
@@ -259,7 +261,8 @@ export default function App() {
           </span>
         </div>
         <h3>
-          {p.mood && moodIcons[p.mood]} {p.title}
+          {p.mood && (moodIcons[p.mood] || "")} {p.title}
+          {p.mood && <small className="entry-mood">{moods[p.mood] || p.mood}</small>}
         </h3>
         {r.kind === "anniversary" && p.date && (
           <div className="countdown">
@@ -295,9 +298,7 @@ export default function App() {
         ) : null}
         <div className="entry-footer">
           <span className="muted">
-            {p.tags ||
-              p.category ||
-              (p.weather ? weatherLabels[p.weather] : "")}
+            {[p.tags || p.category, p.weather ? weatherLabels[p.weather] || p.weather : ""].filter(Boolean).join(" · ")}
             {p.priority === "high" ? " · 重要" : ""}
             {r.pending && d.user ? " · 待同步" : ""}
             {r.conflict !== undefined ? " · 有冲突" : ""}
@@ -721,7 +722,7 @@ export default function App() {
                       onChange={(e) => setMood(e.target.value)}
                     >
                       <option value="">所有心情</option>
-                      {Object.entries(moods).map(([v, n]) => (
+                      {Object.entries({...moods,...Object.fromEntries(rows.filter(r=>r.kind === "diary" && r.payload.mood && !moods[r.payload.mood]).map(r=>[r.payload.mood!,r.payload.mood!]))}).map(([v, n]) => (
                         <option key={v} value={v}>
                           {n}
                         </option>
@@ -995,9 +996,12 @@ function Editor({
   const [draft] = useState(() => {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
   });
+  const [composing, setComposing] = useState(false);
+  const modalRef=useRef<HTMLElement>(null);
+  const returnFocus=useRef(document.activeElement as HTMLElement|null);
   const [p, setP] = useState<Payload>(() => {
     try {
-      return (
+      const value = (
         draft?.payload || draft ||
         old?.payload || {
           title: "",
@@ -1007,6 +1011,7 @@ function Editor({
           media: [],
         }
       );
+      return kind === "diary" ? editableDiary(value) : value;
     } catch {
       return old?.payload || { title: "", date: today() };
     }
@@ -1017,30 +1022,46 @@ function Editor({
     [busy, setBusy] = useState(false);
   const [initial] = useState<LocalRecord>(() => draft?.record || old ||
     makeRecord(kind, {title:''}, d.uid, d.space?.id || null, vis));
-  const autosave = useAutosave({draftKey:key,initial,payload:p,visibility:vis,
+  const autosave = useAutosave({draftKey:key,initial:kind === "diary" ? {...initial,payload:editableDiary(initial.payload)} : initial,payload:p,visibility:vis,
+    paused:composing,
+    prepare:kind === "diary" ? (value,record)=>hasDiaryContent(value)||record.payload.autoTitle===true||Boolean(record.payload.title.trim()) ? diaryToSave(value) : null : undefined,
     save:(payload,visibility,record)=>d.save(kind,payload,visibility,record)});
   const finish = () => {
-    if (busy) return;
+    if (busy || composing) return;
     void run(async()=>{
       try {
         await autosave.flush();
-        if(p.title.trim()) localStorage.removeItem(key);
+        if(kind === "diary" || p.title.trim()) localStorage.removeItem(key);
       } finally { close(); }
     });
   };
   useEffect(() => {
     const f = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       if (e.key === "Escape") finish();
+      if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); finish(); }
+      if (e.key === "Tab" && modalRef.current) {
+        const nodes=Array.from(modalRef.current.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea,select:not(:disabled),summary,[tabindex="0"]')).filter(node=>node.getClientRects().length);
+        const first=nodes[0],last=nodes[nodes.length-1];
+        if(e.shiftKey && document.activeElement===first){e.preventDefault();last?.focus();}
+        else if(!e.shiftKey && document.activeElement===last){e.preventDefault();first?.focus();}
+      }
     };
     window.addEventListener("keydown", f);
     return () => window.removeEventListener("keydown", f);
   });
+  useEffect(()=>{
+    const previous=returnFocus.current;
+    const overflow=document.body.style.overflow; document.body.style.overflow="hidden";
+    return()=>{document.body.style.overflow=overflow;previous?.focus();};
+  },[]);
   const field = (name: keyof Payload, value: unknown) =>
     setP((prev) => ({ ...prev, [name]: value }));
   return (
     <div className="modal-backdrop">
       <section
-        className="modal"
+        ref={modalRef}
+        className={"modal " + (kind === "diary" ? "diary-editor" : "")}
         role="dialog"
         aria-modal="true"
         aria-label={"编辑" + names[kind]}
@@ -1065,8 +1086,11 @@ function Editor({
           </button>
         </div>
         <form
+          onCompositionStart={()=>setComposing(true)}
+          onCompositionEnd={()=>setComposing(false)}
           onSubmit={(e) => {
             e.preventDefault();
+            if(composing || busy)return;
             setBusy(true);
             void run(async () => {
               await autosave.flush();
@@ -1075,6 +1099,8 @@ function Editor({
             }, "已保存").finally(() => setBusy(false));
           }}
         >
+          <div className="editor-scroll">
+          {kind === "diary" ? <DiaryFields payload={p} field={field} visibility={vis} setVisibility={setVis} hasSpace={Boolean(d.space)}/> : <>
           <label>
             标题
             <input
@@ -1083,11 +1109,7 @@ function Editor({
               maxLength={300}
               value={p.title}
               onChange={(e) => field("title", e.target.value)}
-              placeholder={
-                kind === "diary"
-                  ? "今天，有什么想记住的？"
-                  : "为这件小事起个名字"
-              }
+              placeholder="为这件小事起个名字"
             />
           </label>
           <div className="form-row">
@@ -1113,38 +1135,7 @@ function Editor({
               </select>
             </label>
           </div>
-          {kind === "diary" && (
-            <div className="form-row">
-              <label>
-                心情
-                <select
-                  value={p.mood || ""}
-                  onChange={(e) => field("mood", e.target.value)}
-                >
-                  <option value="">选择心情</option>
-                  {Object.entries(moods).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {moodIcons[v]} {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                天气
-                <select
-                  value={p.weather || ""}
-                  onChange={(e) => field("weather", e.target.value)}
-                >
-                  <option value="">选择天气</option>
-                  {Object.entries(weatherLabels).map(([v, n]) => (
-                    <option key={v} value={v}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-          )}
+          </>}
           {kind === "schedule" && (
             <div className="form-row">
               <label>
@@ -1207,6 +1198,7 @@ function Editor({
               />
             </label>
           )}
+          {kind !== "diary" && <>
           <label>
             正文
             <textarea
@@ -1224,6 +1216,7 @@ function Editor({
               placeholder="例如：约会、旅行、日常"
             />
           </label>
+          </>}
           <div className="photo-strip">
             {p.media?.map((m) => (
               <div key={m.id}>
@@ -1270,10 +1263,11 @@ function Editor({
               }}
             />
           </label>
+          </div>
           <div className="modal-footer">
             <span className="muted" role="status">{autosave.state || '填写后自动保存'}{d.user ? (d.status === 'synced' && autosave.state === '已保存到此设备' ? ' · 云端已同步' : ' · 联网后自动同步') : ' · 本地模式'}</span>
-            <button type="submit" className="primary" disabled={busy}>
-              {busy ? "保存中…" : "保存" + names[kind]}
+            <button type="submit" className="primary" disabled={busy || composing}>
+              {busy ? "保存中…" : kind === "diary" ? "完成" : "保存" + names[kind]}
             </button>
           </div>
         </form>

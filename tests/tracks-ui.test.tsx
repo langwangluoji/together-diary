@@ -222,3 +222,13 @@ it("refreshes partner state and continues sync even if a local fix is ten minute
   await waitFor(() => expect(screen.getByText("已同步到账号")).toBeTruthy());
   expect(screen.getByText("对方：一切都好")).toBeTruthy();
 });
+it('updates my position on demand and stores it in the current account before sync', async()=>{
+ vi.mocked(listPoints).mockResolvedValue([]);
+ const getCurrentPosition=vi.fn((ok)=>ok({timestamp:Date.now(),coords:{latitude:30,longitude:104,accuracy:12}}));
+ Object.defineProperty(navigator,'geolocation',{configurable:true,value:{getCurrentPosition,clearWatch:state.clear}});
+ render(<TracksPage/>);
+ expect(getCurrentPosition).not.toHaveBeenCalled();
+ fireEvent.click(screen.getByRole('button',{name:'更新我的位置'}));
+ await waitFor(()=>expect(state.save).toHaveBeenCalledWith('account-a','account-a',[expect.objectContaining({latitude:30,longitude:104})],true));
+ await screen.findByText('位置已更新 · 精度约 12 米');
+});

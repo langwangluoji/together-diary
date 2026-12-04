@@ -39,7 +39,7 @@ export default function TrackMap({
   useEffect(() => {
     if (!host.current) return;
     const m = L.map(host.current, {
-      preferCanvas: true,
+      preferCanvas: false,
       zoomControl: false,
     }).setView([30, 104], 4);
     map.current = m;
@@ -124,13 +124,17 @@ export default function TrackMap({
       if (last) {
         const text = document.createElement("div");
         text.textContent = `${own ? "我" : partnerName} · ${new Date(last.capturedAt).toLocaleString("zh-CN")} · 精度 ${Math.round(last.accuracy)} 米`;
+        const label = document.createElement('span');
+        label.textContent = own ? '我' : partnerName;
         L.circleMarker([last.latitude, last.longitude], {
-          radius: 7,
+          radius: 9,
           color,
           fillColor: color,
           fillOpacity: 1,
+          weight: 3,
         })
           .bindPopup(text)
+          .bindTooltip(label, {permanent:true,direction:'top',offset:[0,-10]})
           .addTo(layer.current!);
         L.circle([last.latitude, last.longitude], {
           radius: Math.min(last.accuracy, 5000),
@@ -143,7 +147,6 @@ export default function TrackMap({
     const changedView = previousView.current !== viewKey;
     previousView.current = viewKey;
     if (focus && lastFocus.current !== focus.nonce) {
-      lastFocus.current = focus.nonce;
       const target = points.filter(
         (p) =>
           focus.target === "both" ||
@@ -155,6 +158,7 @@ export default function TrackMap({
         target.map((p) => [p.latitude, p.longitude] as L.LatLngTuple),
       );
       if (targetBounds.isValid()) {
+        lastFocus.current = focus.nonce;
         map.current.fitBounds(targetBounds, { padding: [50, 65], maxZoom: 16 });
         fitted.current = true;
       }

@@ -690,6 +690,47 @@ textarea {
   resize: vertical;
   line-height: 1.8;
 }
+
+/* Writing stays primary; optional details open only when wanted. */
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
+.modal.diary-editor { max-width:760px; display:flex; flex-direction:column; padding:0; overflow:hidden; }
+.diary-editor > .section-heading { flex-shrink:0; padding:18px 24px; margin:0; border-bottom:1px solid var(--line); }
+.diary-editor > .section-heading h2 { font-size:17px; }
+.diary-editor form { min-height:0; display:flex; flex-direction:column; overflow:hidden; }
+.diary-editor .editor-scroll { overflow-y:auto; overscroll-behavior:contain; padding:20px 28px; }
+.diary-editor .modal-footer { flex-shrink:0; margin:0; padding:14px 24px; border-top:1px solid var(--line); background:inherit; }
+.diary-editor .modal-footer [role="status"] { line-height:1.6; max-width:70%; font-size:12px; }
+.diary-editor .modal-footer .primary { min-height:44px; min-width:88px; }
+.writing-title input { border:0; border-radius:0; padding:10px 0; margin:0; font-size:21px; font-weight:600; background:transparent; }
+.writing-body { margin-bottom:4px; }
+.writing-body textarea { border:0; padding:4px 0; margin:0; background:transparent; font-size:17px; line-height:1.95; min-height:230px; resize:none; overflow:hidden; }
+.writing-body textarea:focus-visible,.writing-title input:focus-visible { outline:2px solid var(--pink); outline-offset:5px; }
+.writing-undertext { display:flex; justify-content:space-between; gap:10px; color:var(--muted); font-size:11px; padding:10px 0 18px; }
+.writing-context { display:flex; flex-wrap:wrap; gap:8px; }
+.context-trigger,.context-options button { min-height:44px; border:1px solid var(--line); padding:9px 14px; border-radius:22px; background:transparent; font-size:13px; max-width:100%; overflow-wrap:anywhere; }
+.context-trigger.has-value,.context-options button[aria-pressed="true"] { background:#f9eaf1; color:#923754; border-color:#d691ad; }
+.context-picker { margin-top:14px; padding:16px; border:1px solid var(--line); border-radius:12px; }
+.context-picker-heading { display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; }
+.context-picker-heading small { color:var(--muted); display:block; margin-top:5px; }
+.context-options { display:flex; flex-wrap:wrap; gap:7px; margin:12px 0; }
+.context-picker .text-button { min-height:44px; }
+.context-picker label { margin-bottom:0; }
+.writing-details { margin-top:18px; border-top:1px solid var(--line); padding-top:10px; }
+.writing-details summary { display:flex; justify-content:space-between; gap:10px; padding:12px 0; min-height:44px; color:var(--muted); }
+.writing-details summary span:first-child { color:inherit; }
+.entry-mood { display:block; font-weight:400; font-size:12px; color:var(--muted); margin-top:7px; }
+html[data-theme="night"] .context-trigger.has-value,html[data-theme="night"] .context-options button[aria-pressed="true"] { background:#583446; color:#ffe4ef; }
+@media(max-width:600px){
+  .modal.diary-editor { width:100%; height:100dvh; max-height:100dvh; border-radius:0; padding:0; }
+  .modal-backdrop:has(.diary-editor) { padding:0; }
+  .diary-editor > .section-heading { padding:12px 16px; }
+  .diary-editor form { flex:1; }
+  .diary-editor .editor-scroll { flex:1; padding:18px 20px; }
+  .diary-editor .modal-footer { padding:12px 16px max(12px,env(safe-area-inset-bottom)); }
+  .diary-editor input,.diary-editor select { font-size:16px; }
+  .diary-editor .writing-title input { font-size:20px; }
+  .writing-details summary { font-size:11px; }
+}
 .checkbox {
   display: flex;
   gap: 9px;
@@ -1268,3 +1309,19 @@ html[data-theme="night"] .secondary {
 html[data-theme="night"] .partner-note{background:#243b36}html[data-theme="night"] .track-map-actions{background:#302934}html[data-theme="night"] .track-map-actions button{color:#eee3ed}html[data-theme="night"] .track-map-actions button:hover{background:#493440}
 @media(max-width:600px){.couple-presence{gap:5px;margin:14px 0}.presence-person{gap:7px;padding:3px;align-items:flex-start}.presence-avatar{width:32px;height:32px;font-size:12px}.presence-person strong{font-size:14px}.presence-person small{font-size:10px}.presence-distance{font-size:11px}.presence-distance small{font-size:9px}.track-map{height:440px;height:52svh;min-height:320px}.track-record-bar{align-items:flex-start;gap:12px}.track-record-bar>button{font-size:12px;padding:10px}.track-record-bar strong{font-size:14px}.track-controls input{min-width:120px}.track-topline{font-size:12px}.track-settings-grid{margin-top:16px}.track-map-actions button{padding:9px 14px;min-height:40px}}
 .map-fallback{min-height:360px;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:70px 26px;text-align:center}.map-fallback p{max-width:460px;line-height:1.8;font-size:14px;color:var(--muted)}.map-tile-notice{position:absolute;z-index:5;bottom:60px;left:12px;right:50px;background:#fff7e9;color:#765327;border:1px solid #ead7b9;border-radius:8px;padding:10px 12px;font-size:12px;line-height:1.6}.map-tile-notice button{background:none;border:0;text-decoration:underline;color:inherit;padding:5px;cursor:pointer}.track-external{margin:10px 0}.track-external p{font-size:11px;color:var(--muted);line-height:1.7;max-width:760px}.track-external .track-actions{margin:12px 0;gap:8px}.track-external button{font-size:12px}
+
+/* Keep map controls and location feedback readable on narrow screens. */
+.location-feedback {padding:14px 0;overflow-wrap:anywhere;}
+.location-feedback p {font-size:12px;line-height:1.8;margin:8px 0;color:var(--muted);}
+.track-map {isolation:isolate;background:#e7e5e1;}
+.track-map .leaflet-tooltip {font-size:13px;font-weight:600;}
+.track-legend {max-width:calc(100% - 80px);overflow-wrap:anywhere;pointer-events:none;bottom:55px;}
+.tracks-page,.track-stage {min-width:0;max-width:100%;}
+@media(max-width:600px){
+ .couple-presence {grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);}
+ .presence-person>span:last-child {min-width:0;overflow-wrap:anywhere;}
+ .track-map-actions {max-width:calc(100% - 20px);}
+ .track-map-actions button {padding:10px;}
+ .track-topline {gap:8px;flex-wrap:wrap;}
+ .track-sync {min-width:0;overflow-wrap:anywhere;}
+}

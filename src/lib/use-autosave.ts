@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { LocalRecord, Payload } from './model';
 
-export function useAutosave({draftKey, initial, payload, visibility, save}: {
+export function useAutosave({draftKey, initial, payload, visibility, save, prepare, paused=false}: {
   draftKey:string; initial:LocalRecord; payload:Payload; visibility:'private'|'couple';
   save:(p:Payload,v:'private'|'couple',old:LocalRecord)=>Promise<LocalRecord>;
+  prepare?:(p:Payload,record:LocalRecord)=>Payload|null; paused?:boolean;
 }) {
   const record=useRef(initial);
-  const latest=useRef({payload,visibility,save});
-  latest.current={payload,visibility,save};
+  const latest=useRef({payload,visibility,save,prepare,paused});
+  latest.current={payload,visibility,save,prepare,paused};
   const signature=(p:Payload,v:string)=>JSON.stringify([p,v]);
   const saved=useRef(signature(initial.payload,initial.visibility));
   const active=useRef(true);
@@ -20,12 +21,14 @@ export function useAutosave({draftKey, initial, payload, visibility, save}: {
     if(flight.current) return flight.current;
     const task=async()=>{
       while(active.current) {
-        const {payload:p,visibility:v,save:write}=latest.current;
+        const {payload:p,visibility:v,save:write,prepare,paused}=latest.current;
+        if(paused)return;
+        const prepared=prepare?prepare(p,record.current):(p.title.trim()?p:null);
         const s=signature(p,v);
-        if(s===saved.current || !p.title.trim()) return;
+        if(s===saved.current || !prepared) return;
         setState('正在保存…');
         try {
-          record.current=await write(p,v,record.current);
+          record.current=await write(prepared,v,record.current);
           saved.current=s;
           if(active.current) { draft(); setState('已保存到此设备'); }
         } catch(e) {
@@ -48,11 +51,12 @@ export function useAutosave({draftKey, initial, payload, visibility, save}: {
   },[]);
   useEffect(()=>{
     try { draft(); } catch { setState('设备草稿空间不足，请导出备份后清理空间'); }
-    if(!payload.title.trim()) {setState('草稿已保留，填写标题后自动保存');return;}
+    if(paused) {setState('正在输入，草稿已保留');return;}
+    if(prepare?!prepare(payload,record.current):!payload.title.trim()) {setState(prepare?'随手写一点，自动保存':'草稿已保留，填写标题后自动保存');return;}
     if(signature(payload,visibility)===saved.current) return;
     setState('等待自动保存…');
     const timer=setTimeout(()=>{void flushRef.current().catch(()=>{});},900);
     return ()=>clearTimeout(timer);
-  },[payload,visibility,draftKey]);
+  },[payload,visibility,draftKey,paused]);
   return {flush,state,record};
 }

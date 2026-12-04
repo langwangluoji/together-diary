@@ -1,4 +1,5 @@
 import { MapBoundary, MapLoading } from "./MapBoundary";
+import { requestPosition, locationError } from './location-request';
 import { amapMarker } from "./map-links";
 import { restoreTrackArchive } from "./restore";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
@@ -59,6 +60,8 @@ export function TracksPage() {
     [mode, setMode] = useState<"daily" | "trip">("daily"),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
+    [locating, setLocating] = useState(false),
+    [locationStatus, setLocationStatus] = useState(''),
     [key, setKey] = useState(""),
     [couple, setCouple] = useState<CoupleState | null>(null),
     [view, setView] = useState<"now" | "history">("now"),
@@ -174,11 +177,7 @@ export function TracksPage() {
           },
           (error) => {
             if (active()) {
-              setMessage(
-                error.code === 1
-                  ? "定位权限未允许，请在浏览器设置中授权"
-                  : `定位暂不可用：${error.message}`,
-              );
+              setLocationStatus(locationError(error.code));
               if (error.code === 1) {
                 if (watch.current !== null)
                   navigator.geolocation.clearWatch(watch.current);
@@ -202,8 +201,14 @@ export function TracksPage() {
             : "前台定位已开启，关闭网页会停止记录",
         );
       }
+      return true;
     } catch (e) {
-      if (active()) setMessage(e instanceof Error ? e.message : String(e));
+      if (active()) {
+        const detail = e instanceof Error ? e.message : String(e);
+        setMessage(detail);
+        setLocationStatus(detail);
+      }
+      return false;
     } finally {
       if (active()) setBusy(false);
     }
@@ -450,6 +455,9 @@ export function TracksPage() {
       ? [{ ...couple.own_point, ownerId: d.uid, ns: d.ns, pending: false }]
       : []),
   ]);
+  useEffect(() => {
+    if (ownLatest && isNative) setLocationStatus(`位置已更新 · 精度约 ${Math.round(ownLatest.accuracy)} 米`);
+  }, [ownLatest?.id]);
   const partnerLatest = couple?.partner?.point
     ? {
         ...couple.partner.point,
@@ -468,8 +476,35 @@ export function TracksPage() {
     setMapAllowed(true);
     setView("now");
     setPlaying(false);
-    setFocus({ target, nonce: focus.nonce + 1 });
+    setFocus(previous => ({ target, nonce: previous.nonce + 1 }));
   };
+  async function locateMe() {
+    locate('mine');
+    if (!d.user) { setLocationStatus('请先登录日记账号，再获取并保存位置。'); return; }
+    if (locating) return;
+    const version = epoch.current;
+    setLocating(true);
+    setLocationStatus('正在获取手机位置…请允许系统位置权限。');
+    try {
+      if (isNative) {
+        if (!recording && !await start()) return;
+        await pullNative();
+        const latest = latestPoint((await listPoints(d.ns)).filter(p => p.ownerId === d.uid));
+        if (active()) setLocationStatus(latest ? `已读取位置 · ${positionTime(latest)} · 精度约 ${Math.round(latest.accuracy)} 米` : '正在等待手机系统定位。若长时间没有位置，请检查精确位置权限，并移到窗边或室外。');
+      } else {
+        const point = await requestPosition();
+        if (!active() || epoch.current !== version) return;
+        await putPoints(d.ns, d.uid, [point], true);
+        if (!active()) return;
+        await refresh();
+        locate('mine');
+        setLocationStatus(`位置已更新 · 精度约 ${Math.round(point.accuracy)} 米`);
+        void syncRef.current();
+      }
+    } catch(e) {
+      if (active()) setLocationStatus(e instanceof Error ? e.message : '定位失败，请重试。');
+    } finally { if (active()) setLocating(false); }
+  }
   async function action(
     fn: () => Promise<unknown>,
     success: string,
@@ -685,7 +720,7 @@ export function TracksPage() {
         )}
         {mapAllowed && (
           <div className="track-map-actions">
-            <button onClick={() => locate("mine")} disabled={!ownLatest}>
+            <button onClick={() => ownLatest ? locate("mine") : void locateMe()} disabled={locating}>
               看我
             </button>
             <button onClick={() => locate("partner")} disabled={!partnerLatest}>
@@ -698,6 +733,13 @@ export function TracksPage() {
           <span>● 我</span>
           <span>● {partnerName}</span>
         </div>
+      </div>
+      <div className="location-feedback">
+        <button className="secondary" disabled={locating || busy} onClick={() => void locateMe()}>
+          <Navigation size={16}/>{locating ? '正在定位…' : isNative ? (recording ? '读取最新位置' : '允许定位并开始记录') : '更新我的位置'}
+        </button>
+        <p role="status">{locationStatus || (ownLatest ? `显示最后一次位置 · 精度约 ${Math.round(ownLatest.accuracy)} 米` : '尚未获取手机位置。点击上方按钮允许定位，地图会自动移动到你所在的位置。')}</p>
+        {!partnerLatest && <p>{couple?.partner ? '对方尚无可显示的位置，请对方打开足迹并允许定位；共享开启后自动同步。' : '绑定伴侣后，可以在这里看到双方共享的位置。'}</p>}
       </div>
       <div className="track-external">
         <div className="track-actions">

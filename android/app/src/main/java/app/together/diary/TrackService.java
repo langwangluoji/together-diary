@@ -86,7 +86,7 @@ public final class TrackService extends Service {
             pending.resolve();
             pending = null;
         } catch (Exception e) {
-            pending.reject("无法开始足迹记录", e);
+            pending.reject("无法开始足迹记录：" + e.getMessage(), e);
             pending = null;
             cancel(this);
         }
