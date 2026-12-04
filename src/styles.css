@@ -663,6 +663,15 @@ main {
   border: 1px solid var(--line);
   border-radius: 11px;
 }
+.wechat-settings ol {
+  padding-inline-start: 1.4em;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.wechat-settings [role="alert"] {
+  color: inherit;
+  font-weight: 600;
+}
 .settings-card p {
   font-size: 12px;
   color: var(--muted);

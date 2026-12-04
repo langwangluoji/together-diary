@@ -1,3 +1,5 @@
+import { NotificationSettings, NotificationLifecycle } from "./features/notifications/NotificationSettings";
+import { WeChatSettings } from "./features/notifications/WeChatSettings";
 import { TracksPage } from "./features/tracks/TracksPage";
 import { RelayPanel } from "./features/relay/RelayPanel";
 import { AiSettings, AiSummary } from "./components/AiSummary";
@@ -95,7 +97,7 @@ function Picture({ media, onClick }: { media: Media; onClick?: () => void }) {
 export function DiaryApp() {
   const d = useDiary();
   return d.ready ? (
-    <App key={d.ns} />
+    <><NotificationLifecycle /><App key={d.ns} /></>
   ) : (
     <div className="empty">正在打开日记…</div>
   );
@@ -1354,6 +1356,8 @@ function SettingsPage({
         </section>
         <AccountPanel />
         <AiSettings />
+        <WeChatSettings />
+        <NotificationSettings key={JSON.stringify([d.uid, d.space?.id])} />
         <section className="settings-card">
           <h2>两人空间</h2>
           <label>

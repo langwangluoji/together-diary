@@ -16,7 +16,7 @@ import org.json.JSONObject;
     @Permission(alias = "notice", strings = {Manifest.permission.POST_NOTIFICATIONS})
 })
 public class TogetherLocation extends Plugin {
-    private boolean promptOpen;
+    private final Object promptOwner = new Object();
 
     private String owner(PluginCall call) {
         String value = call.getString("ownerId");
@@ -39,7 +39,7 @@ public class TogetherLocation extends Plugin {
                 owner(call);
                 String mode = call.getString("mode");
                 if (!"daily".equals(mode) && !"trip".equals(mode)) throw new IllegalArgumentException("记录模式无效");
-                if (promptOpen || TrackService.pending != null || TrackService.owner != null)
+                if (TrackService.pending != null || TrackService.owner != null)
                     throw new IllegalStateException("已有足迹记录或授权请求，请先停止");
                 TrackService.pending = call;
                 ++TrackService.generation;
@@ -48,8 +48,14 @@ public class TogetherLocation extends Plugin {
                 if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) missing.add("notice");
                 if (missing.isEmpty()) launch(call);
                 else {
-                    promptOpen = true;
-                    requestPermissionForAliases(missing.toArray(new String[0]), call, "afterPermissions");
+                    if (!PermissionPrompt.shared.begin(promptOwner))
+                        throw new IllegalStateException("请先完成当前权限请求");
+                    try {
+                        requestPermissionForAliases(missing.toArray(new String[0]), call, "afterPermissions");
+                    } catch (RuntimeException e) {
+                        PermissionPrompt.shared.finish(promptOwner);
+                        throw e;
+                    }
                 }
             } catch (Exception e) {
                 if (TrackService.pending == call) TrackService.pending = null;
@@ -59,7 +65,7 @@ public class TogetherLocation extends Plugin {
     }
 
     @PermissionCallback private void afterPermissions(PluginCall call) {
-        promptOpen = false;
+        PermissionPrompt.shared.finish(promptOwner);
         if (call != null && TrackService.pending == call) launch(call);
     }
 
@@ -149,6 +155,7 @@ public class TogetherLocation extends Plugin {
     }
 
     @Override protected void handleOnDestroy() {
+        PermissionPrompt.shared.finish(promptOwner);
         if (TrackService.pending != null) TrackService.cancel(getContext());
     }
 }

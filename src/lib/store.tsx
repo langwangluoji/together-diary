@@ -1,3 +1,4 @@
+import { disableNotifications } from "../features/notifications/client";
 import { isNative } from "../features/tracks/native";
 import { revokeLatestUpload } from "../features/tracks/native-upload";
 import { publicSite } from "./site-url";
@@ -489,6 +490,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       throw new Error("还有未同步内容，请先同步或导出备份");
     if (busy.current.has(ns)) throw new Error("正在同步，请稍后再退出");
     if(isNative && user) {
+      await disableNotifications(user.id).catch(() => {});
       await revokeLatestUpload(user.id);
     }
     if (clear) {

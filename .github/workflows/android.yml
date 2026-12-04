@@ -9,6 +9,8 @@ jobs:
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      JPUSH_APP_KEY: ${{ vars.JPUSH_APP_KEY }}
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: pnpm/action-setup@v6.1.1

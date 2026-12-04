@@ -1,3 +1,4 @@
+import { notifications } from "../notifications/native";
 import { cleanupLegacyTracks } from "./legacy-cleanup";
 import "./footprints.css";
 import { JourneyPanel } from "./JourneyPanel";
@@ -548,6 +549,7 @@ export function TracksPage({
     try {
       if (isNative) {
         if (!recording && !(await start())) return;
+        await notifications.locating().catch(() => {});
         await pullNative();
         const latest = latestPoint(
           (await listPoints(d.ns)).filter((p) => p.ownerId === d.uid),

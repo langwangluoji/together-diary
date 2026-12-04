@@ -23,6 +23,8 @@ public final class TrackService extends Service {
     private LocationListener listener;
     private LocationManager locations;
     private LatestUploader uploader;
+    private NotificationCompat.Builder noticeBuilder;
+    private long lastNotice;
 
     static void cancel(Context context) {
         ++generation;
@@ -64,11 +66,11 @@ public final class TrackService extends Service {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             PendingIntent open = PendingIntent.getActivity(this, 1, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            Notification notification = new NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle("正在记录你的足迹")
-                .setContentText("点此返回日记，或选择停止记录").setContentIntent(open)
-                .addAction(android.R.drawable.ic_media_pause, "停止记录", stop).setOngoing(true).build();
-            startForeground(NOTICE, notification);
+            noticeBuilder = new NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.ic_menu_mylocation).setContentTitle("正在获取当前位置")
+                .setContentText("等待手机定位，点此返回日记").setContentIntent(open).setOnlyAlertOnce(true).setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .addAction(android.R.drawable.ic_media_pause, "停止记录", stop).setOngoing(true);
+            startForeground(NOTICE, noticeBuilder.build());
             locations = getSystemService(LocationManager.class);
             boolean trip = "trip".equals(intent.getStringExtra("mode"));
             long interval = trip ? 5000L : 60000L;
@@ -128,6 +130,10 @@ public final class TrackService extends Service {
                         point.put("receivedAt", receivedAt);
                         if (location.getProvider() != null) point.put("provider", location.getProvider());
                         TrackQueue.open(TrackService.this).append(sessionOwner, point);
+                        if (lastNotice == 0 || receivedAt-lastNotice >= 30000) {
+                            lastNotice=receivedAt;
+                            updateNotice("足迹记录中", "已获取位置 · "+new java.text.SimpleDateFormat("HH:mm",java.util.Locale.getDefault()).format(new java.util.Date(location.getTime()))+" · 精度约 "+Math.round(location.getAccuracy())+" 米");
+                        }
                         // A network/configuration failure must never interrupt local capture.
                         try { LatestUploader.offer(TrackService.this, sessionOwner, point); }
                         catch (Exception ignored) { LatestUploader.status = "请打开 App 更新同步配置"; }
@@ -143,6 +149,11 @@ public final class TrackService extends Service {
         };
     }
 
+    void showLocating() { lastNotice=0; updateNotice("正在获取当前位置","等待下一次定位更新，可在通知中停止记录"); }
+    private void updateNotice(String title,String text) {
+        if(noticeBuilder==null)return;
+        try {getSystemService(NotificationManager.class).notify(NOTICE,noticeBuilder.setContentTitle(title).setContentText(text).build());}catch(SecurityException ignored){}
+    }
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() {
         if (uploader != null) uploader.close();
