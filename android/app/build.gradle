@@ -1,6 +1,14 @@
 apply plugin: 'com.android.application'
 
 android {
+    // JCore ships an ARM64-only library. JVM/Android notification tests do not
+    // initialize push; omit this library only for the x86 emulator test build.
+    if (project.hasProperty('notificationEmulatorTests')) {
+        if (gradle.startParameter.taskNames.any { it.toLowerCase().contains('release') }) {
+            throw new GradleException('Emulator-only packaging must not be used for a release')
+        }
+        packagingOptions { jniLibs { excludes += ['**/libjutils.so'] } }
+    }
     namespace "app.together.diary"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
