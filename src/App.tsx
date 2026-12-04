@@ -60,8 +60,8 @@ const names: Record<Kind, string> = {
   focus: "专注",
 };
 const nav = [
-  ["tracks", "足迹", MapPin],
   ["home", "此刻", House],
+  ["tracks", "足迹", MapPin],
   ["diary", "日记", BookHeart],
   ["photo", "相册", Images],
   ["schedule", "日程", CalendarDays],
@@ -104,7 +104,7 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const d = useDiary();
   const [page, setPage] = useState(
-      location.hash.startsWith("#invite=") || isAuthReturn ? "settings" : "tracks",
+      location.hash.startsWith("#invite=") || isAuthReturn ? "settings" : "home",
     ),
     [editor, setEditor] = useState<{ kind: Kind; old?: LocalRecord; seed?:Payload } | null>(
       null,
@@ -848,7 +848,7 @@ export default function App() {
           <div hidden={page !== "tracks"}><TracksPage onArchive={()=>go("archive")} onWrite={(date,placeId)=>setEditor({kind:"diary",seed:{title:"",date,content:"",...(placeId?{footprintPlaceId:placeId}:{})}})}/></div>
         </div>
         <nav className="bottom-nav" aria-label="手机主导航">
-          {nav.filter(([id])=>["tracks","diary","photo","together"].includes(id)).map(([id, label, Icon]) => (
+          {nav.filter(([id])=>["home","tracks","diary","photo"].includes(id)).map(([id, label, Icon]) => (
             <button
               key={id}
               className={page === id ? "active" : ""}
