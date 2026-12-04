@@ -9,11 +9,11 @@ export function upstreamURL(input: URL, key: string, secret: string): URL {
     throw new Error("Invalid request");
   const path = input.pathname.slice(start + marker.length);
   // The app uses the standard map style and GPS conversion only.
-  if (path !== "/v3/coordinate/convert") throw new Error("Unsupported service");
+  if (path !== "/v3/assistant/coordinate/convert") throw new Error("Unsupported service");
   const callback = input.searchParams.get("callback");
   if (callback && !/^[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*$/.test(callback))
     throw new Error("Invalid callback");
-  const coords = input.searchParams.get("locations")?.split("|") ?? [];
+  const coords = input.searchParams.get("locations")?.split(";") ?? [];
   if (
     !coords.length ||
     coords.length > 40 ||
@@ -34,7 +34,7 @@ export function upstreamURL(input: URL, key: string, secret: string): URL {
       throw new Error("Invalid coordinates");
   }
   const output = new URL("https://restapi.amap.com" + path);
-  for (const name of ["locations", "coordsys", "callback", "output"]) {
+  for (const name of ["locations", "coordsys", "callback", "output", "platform", "s", "logversion", "sdkversion", "appname", "csid"]) {
     const value = input.searchParams.get(name);
     if (value) output.searchParams.set(name, value);
   }

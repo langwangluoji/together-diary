@@ -6,7 +6,7 @@ it("only forwards coordinate conversion to a fixed official upstream and replace
   const u = upstreamURL(
     new URL(
       base +
-        "/v3/coordinate/convert?key=public&locations=104,30&coordsys=gps&jscode=evil&callback=cb",
+        "/v3/assistant/coordinate/convert?key=public&locations=104,30&coordsys=gps&jscode=evil&callback=cb",
     ),
     "public",
     "server-secret",
@@ -18,10 +18,10 @@ it("only forwards coordinate conversion to a fixed official upstream and replace
 it("rejects other destinations, wrong keys, script callbacks and oversized requests", () => {
   for (const suffix of [
     "/https://evil.test?key=public",
-    "/v3/coordinate/convert?key=wrong&locations=104,30&coordsys=gps",
-    "/v3/coordinate/convert?key=public&locations=104,30&coordsys=gps&callback=alert(1)",
-    "/v3/coordinate/convert?key=public&coordsys=gps&locations=" +
-      Array(41).fill("104,30").join("|"),
+    "/v3/assistant/coordinate/convert?key=wrong&locations=104,30&coordsys=gps",
+    "/v3/assistant/coordinate/convert?key=public&locations=104,30&coordsys=gps&callback=alert(1)",
+    "/v3/assistant/coordinate/convert?key=public&coordsys=gps&locations=" +
+      Array(41).fill("104,30").join(";"),
   ]) {
     expect(() =>
       upstreamURL(new URL(base + suffix), "public", "secret"),

@@ -7,8 +7,8 @@ const allowed = new Set([
   "http://127.0.0.1:5173",
 ]);
 Deno.serve(async (req: Request) => {
-  const key = Deno.env.get("AMAP_WEB_KEY"),
-    secret = Deno.env.get("AMAP_SECURITY_JS_CODE");
+  const key = Deno.env.get("AMAP_WEB_KEY")?.trim(),
+    secret = Deno.env.get("AMAP_SECURITY_JS_CODE")?.trim();
   const input = new URL(req.url);
   let origin = req.headers.get("origin") ?? "";
   if (!origin) {
@@ -44,6 +44,7 @@ Deno.serve(async (req: Request) => {
   }
   try {
     const response = await fetch(url, {
+      headers: { Referer: origin + "/" },
       redirect: "error",
       signal: AbortSignal.timeout(10000),
     });
