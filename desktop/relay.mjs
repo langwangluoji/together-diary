@@ -1,4 +1,4 @@
-import { archiveItem, verifyExisting } from './archive.mjs'
+import { archiveItem, verifyExisting, persistMetadata } from './archive.mjs'
 
 export async function request(config,route,body,token) {
   const headers = {'Content-Type':'application/json',apikey:config.key}
@@ -21,6 +21,7 @@ export async function archivePass(root,rpc,actor) {
       try {
         const acknowledge = () => rpc('relay_receipt',{p_actor:actor,p_item:row.id,p_role:'archive',p_sha256:row.sha256})
         if (await verifyExisting(root,row)) {
+          await persistMetadata(root,row)
           await acknowledge()
         } else {
           const [item] = await rpc('relay_get',{p_item:row.id})

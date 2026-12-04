@@ -1,5 +1,13 @@
+import "./footprints.css";
+import { JourneyPanel } from "./JourneyPanel";
+import { periodPoints } from "./footprint-records";
+import type { Period } from "./footprint-records";
+import { JourneyIndex } from "./journey-index";
+import { footprintRecords } from "./footprint-records";
+import { localDay } from "./model";
+import { playbackPoints } from "./journey";
 import { MapBoundary, MapLoading } from "./MapBoundary";
-import { requestPosition, locationError } from './location-request';
+import { requestPosition, locationError } from "./location-request";
 import { amapMarker, amapNavigation } from "./map-links";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -28,7 +36,7 @@ import {
   receiptNeeded,
   markReceived,
 } from "./db";
-import { selectPoints, trackDistance, validatePoint } from "./model";
+import { validatePoint } from "./model";
 import type { StoredPoint, TrackPoint } from "./model";
 import {
   prepareRelay,
@@ -37,16 +45,19 @@ import {
   readRelay,
   acknowledgeRelay,
 } from "../relay/client";
-import {
-  accountKeys,
-  ownKey,
-  withKeys,
-} from "../relay/account-keys";
+import { accountKeys, ownKey, withKeys } from "../relay/account-keys";
 import { loadCouple, shareCouple, publishPosition, checkIn } from "./couple";
 import type { CoupleState } from "./couple";
 import { latestPoint, coupleDistance, positionTime } from "./presence";
 const TrackMap = lazy(() => import("./ConfiguredMap"));
-export function TracksPage() {
+export function TracksPage({
+  onArchive,
+  onWrite,
+}: {
+  onArchive?: () => void;
+  onWrite?: (day: string, placeId?: string) => void;
+} = {}) {
+  const [period, setPeriod] = useState<Period>("day");
   const d = useDiary(),
     [points, setPoints] = useState<StoredPoint[]>([]),
     [day, setDay] = useState(today()),
@@ -58,12 +69,17 @@ export function TracksPage() {
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [locating, setLocating] = useState(false),
-    [locationStatus, setLocationStatus] = useState(''),
+    [locationStatus, setLocationStatus] = useState(""),
     [couple, setCouple] = useState<CoupleState | null>(null),
     [view, setView] = useState<"now" | "history">("now"),
     [syncStatus, setSyncStatus] = useState("等待联网同步"),
     [now, setNow] = useState(Date.now()),
-    [focus, setFocus] = useState({ target: "both", nonce: 0 }),
+    [focus, setFocus] = useState<{
+      target: string;
+      nonce: number;
+      latitude?: number;
+      longitude?: number;
+    }>({ target: "both", nonce: 0 }),
     [position, setPosition] = useState(100),
     [playing, setPlaying] = useState(false);
   const live = useRef(true),
@@ -75,7 +91,18 @@ export function TracksPage() {
   const active = () => live.current;
   async function refresh() {
     const rows = await listPoints(d.ns);
-    if (active()) setPoints(rows);
+    if (active())
+      setPoints((previous) =>
+        previous.length === rows.length &&
+        previous.every(
+          (p, i) =>
+            p.id === rows[i].id &&
+            p.ownerId === rows[i].ownerId &&
+            p.pending === rows[i].pending,
+        )
+          ? previous
+          : rows,
+      );
   }
   async function pullNative() {
     if (!isNative || !d.user || pulling.current) return;
@@ -114,6 +141,10 @@ export function TracksPage() {
       void pullNative().catch((e) => {
         if (active()) setMessage(e instanceof Error ? e.message : String(e));
       });
+    const restored = () => {
+      void refresh().catch((e) => setMessage(String(e)));
+    };
+    window.addEventListener("tracks-restored", restored);
     pull();
     const timer = setInterval(pull, 5000);
     window.addEventListener("focus", pull);
@@ -122,6 +153,7 @@ export function TracksPage() {
       epoch.current++;
       clearInterval(timer);
       window.removeEventListener("focus", pull);
+      window.removeEventListener("tracks-restored", restored);
       if (watch.current !== null)
         navigator.geolocation.clearWatch(watch.current);
       watch.current = null;
@@ -263,8 +295,7 @@ export function TracksPage() {
         const batch = await nextBatch(d.ns, d.uid);
         if (!batch) break;
         let prepared = batch.prepared as
-          | Awaited<ReturnType<typeof prepareRelay>>
-          | undefined;
+          Awaited<ReturnType<typeof prepareRelay>> | undefined;
         if (!prepared) {
           prepared = await prepareRelay(
             d.uid,
@@ -384,26 +415,72 @@ export function TracksPage() {
   }, []);
   const selected = useMemo(
     () =>
-      selectPoints(
+      periodPoints(
         points.filter(
           (p) =>
             filter === "both" ||
             (filter === "mine" ? p.ownerId === d.uid : p.ownerId !== d.uid),
         ),
         day,
+        period,
       ),
-    [points, filter, day, d.uid],
+    [points, filter, day, period, d.uid],
+  );
+  const journeyIndex = useMemo(() => new JourneyIndex(), [d.ns]);
+  const allJourneys = useMemo(
+    () => journeyIndex.update(points),
+    [journeyIndex, points],
+  );
+  const journeys = useMemo(
+    () =>
+      allJourneys.filter(
+        (event) =>
+          (filter === "both" ||
+            (filter === "mine"
+              ? event.ownerId === d.uid
+              : event.ownerId !== d.uid)) &&
+          (period === "all" ||
+            localDay(event.start).slice(
+              0,
+              period === "day" ? 10 : period === "month" ? 7 : 4,
+            ) ===
+              day.slice(0, period === "day" ? 10 : period === "month" ? 7 : 4)),
+      ),
+    [allJourneys, filter, d.uid, period, day],
+  );
+  const pins = useMemo(
+    () => [
+      ...journeys
+        .filter((e) => e.kind === "stay")
+        .map((e) => ({
+          id: e.id,
+          latitude: e.latitude,
+          longitude: e.longitude,
+          label: `${e.ownerId === d.uid ? "我" : "对方"}的停留 · ${Math.round((e.end - e.start) / 60000)} 分钟`,
+        })),
+      ...footprintRecords(d.records || []).places.map((p) => ({
+        id: p.id,
+        latitude: Number(p.payload.latitude),
+        longitude: Number(p.payload.longitude),
+        label: p.payload.title,
+      })),
+    ],
+    [journeys, d.records, d.uid],
   );
   const shown = useMemo(
-    () =>
-      position === 100
-        ? selected
-        : selected.slice(
-            0,
-            Math.max(1, Math.ceil((selected.length * position) / 100)),
-          ),
+    () => playbackPoints(selected, position),
     [selected, position],
   );
+  const focusPlace = (latitude: number, longitude: number) => {
+    setMapAllowed(true);
+    setView("history");
+    setFocus((old) => ({
+      target: "place",
+      nonce: old.nonce + 1,
+      latitude,
+      longitude,
+    }));
+  };
   useEffect(() => {
     if (!playing) return;
     const timer = setInterval(
@@ -419,11 +496,10 @@ export function TracksPage() {
     );
     return () => clearInterval(timer);
   }, [playing]);
-  const km =
-      Array.from(new Set(selected.map((p) => p.ownerId))).reduce(
-        (n, id) => n + trackDistance(selected.filter((p) => p.ownerId === id)),
-        0,
-      ) / 1000,
+  const km = useMemo(
+      () => journeys.reduce((sum, event) => sum + event.distance, 0) / 1000,
+      [journeys],
+    ),
     pending = points.filter((p) => p.ownerId === d.uid && p.pending).length;
   const ownLatest = latestPoint([
     ...points.filter((p) => p.ownerId === d.uid),
@@ -432,7 +508,10 @@ export function TracksPage() {
       : []),
   ]);
   useEffect(() => {
-    if (ownLatest && isNative) setLocationStatus(`位置已更新 · 精度约 ${Math.round(ownLatest.accuracy)} 米`);
+    if (ownLatest && isNative)
+      setLocationStatus(
+        `位置已更新 · 精度约 ${Math.round(ownLatest.accuracy)} 米`,
+      );
   }, [ownLatest?.id]);
   const partnerLatest = couple?.partner?.point
     ? {
@@ -452,34 +531,51 @@ export function TracksPage() {
     setMapAllowed(true);
     setView("now");
     setPlaying(false);
-    setFocus(previous => ({ target, nonce: previous.nonce + 1 }));
+    setFocus((previous) => ({ target, nonce: previous.nonce + 1 }));
   };
   async function locateMe() {
-    locate('mine');
-    if (!d.user) { setLocationStatus('请先登录日记账号，再获取并保存位置。'); return; }
+    locate("mine");
+    if (!d.user) {
+      setLocationStatus("请先登录日记账号，再获取并保存位置。");
+      return;
+    }
     if (locating) return;
     const version = epoch.current;
     setLocating(true);
-    setLocationStatus('正在获取手机位置…请允许系统位置权限。');
+    setLocationStatus("正在获取手机位置…请允许系统位置权限。");
     try {
       if (isNative) {
-        if (!recording && !await start()) return;
+        if (!recording && !(await start())) return;
         await pullNative();
-        const latest = latestPoint((await listPoints(d.ns)).filter(p => p.ownerId === d.uid));
-        if (active()) setLocationStatus(latest ? `已读取位置 · ${positionTime(latest)} · 精度约 ${Math.round(latest.accuracy)} 米` : '正在等待手机系统定位。若长时间没有位置，请检查精确位置权限，并移到窗边或室外。');
+        const latest = latestPoint(
+          (await listPoints(d.ns)).filter((p) => p.ownerId === d.uid),
+        );
+        if (active())
+          setLocationStatus(
+            latest
+              ? `已读取位置 · ${positionTime(latest)} · 精度约 ${Math.round(latest.accuracy)} 米`
+              : "正在等待手机系统定位。若长时间没有位置，请检查精确位置权限，并移到窗边或室外。",
+          );
       } else {
         const point = await requestPosition();
         if (!active() || epoch.current !== version) return;
         await putPoints(d.ns, d.uid, [point], true);
         if (!active()) return;
         await refresh();
-        locate('mine');
-        setLocationStatus(`位置已更新 · 精度约 ${Math.round(point.accuracy)} 米`);
+        locate("mine");
+        setLocationStatus(
+          `位置已更新 · 精度约 ${Math.round(point.accuracy)} 米`,
+        );
         void syncRef.current();
       }
-    } catch(e) {
-      if (active()) setLocationStatus(e instanceof Error ? e.message : '定位失败，请重试。');
-    } finally { if (active()) setLocating(false); }
+    } catch (e) {
+      if (active())
+        setLocationStatus(
+          e instanceof Error ? e.message : "定位失败，请重试。",
+        );
+    } finally {
+      if (active()) setLocating(false);
+    }
   }
   async function action(
     fn: () => Promise<unknown>,
@@ -499,7 +595,8 @@ export function TracksPage() {
     }
   }
   function externalMap(point: StoredPoint, navigate = false) {
-    const appNavigation = navigate && (isNative || /Android/i.test(navigator.userAgent));
+    const appNavigation =
+      navigate && (isNative || /Android/i.test(navigator.userAgent));
     const url = appNavigation ? amapNavigation(point) : amapMarker(point);
     if (isNative)
       void nativeRecorder
@@ -520,19 +617,37 @@ export function TracksPage() {
     setPosition(100);
   }
   return (
-    <section className="tracks-page">
-      <header className="page-heading">
+    <section className="tracks-page footprint-workspace">
+      <header className="footprint-heading">
         <div>
-          <p className="muted">各自出发，也知道彼此在哪里</p>
+          <p>各自出发，也一起抵达</p>
           <h1>我们的足迹</h1>
         </div>
-        <MapPin size={28} />
-      </header>
-      <div className="track-topline">
         <span className="track-sync">
           <Cloud size={15} />
           {d.user ? syncStatus : "登录后自动同步"}
         </span>
+      </header>
+      <div className="footprint-toolbar">
+        <div className="track-view-tabs" role="group" aria-label="地图视图">
+          <button
+            aria-pressed={view === "now"}
+            className={view === "now" ? "selected" : ""}
+            onClick={() => {
+              setView("now");
+              setPlaying(false);
+            }}
+          >
+            现在的位置
+          </button>
+          <button
+            aria-pressed={view === "history"}
+            className={view === "history" ? "selected" : ""}
+            onClick={() => setView("history")}
+          >
+            走过的路
+          </button>
+        </div>
         <button
           className="text-button"
           disabled={!d.user}
@@ -543,411 +658,478 @@ export function TracksPage() {
           刷新
         </button>
       </div>
-      <div className="couple-presence">
-        <button
-          className="presence-person mine"
-          onClick={() => locate("mine")}
-          disabled={!ownLatest}
-        >
-          <span className="presence-avatar">我</span>
-          <span>
-            <strong>{d.profile?.nickname || "我"}</strong>
-            <small>{positionTime(ownLatest, now)}</small>
-          </span>
-        </button>
-        <div className="presence-distance">
-          <Heart size={18} />
-          <strong>
-            {meters === null
-              ? "各自精彩"
-              : meters < 1000
-                ? `约 ${Math.round(meters)} 米`
-                : `约 ${(meters / 1000).toFixed(1)} 公里`}
-          </strong>
-          <small>{meters === null ? "等待双方新位置" : "两地直线距离"}</small>
-        </div>
-        <button
-          className="presence-person partner"
-          onClick={() => locate("partner")}
-          disabled={!partnerLatest}
-        >
-          <span className="presence-avatar">伴</span>
-          <span>
-            <strong>{partnerName}</strong>
-            <small>
-              {couple?.partner
-                ? couple.partner.sharing
-                  ? positionTime(partnerLatest, now)
-                  : "尚未共享位置"
-                : "尚未配对"}
-            </small>
-          </span>
-        </button>
-      </div>
-      {couple?.partner?.note && (
-        <p className="partner-note">
-          <Heart size={15} />
-          {partnerName}：{couple.partner.note}
-          <time>
-            {couple.partner.note_at
-              ? new Date(couple.partner.note_at).toLocaleString("zh-CN")
-              : ""}
-          </time>
-        </p>
-      )}
-      <div className="track-view-tabs" role="group" aria-label="地图视图">
-        <button
-          className={view === "now" ? "selected" : ""}
-          onClick={() => {
-            setView("now");
-            setPlaying(false);
-          }}
-        >
-          现在的位置
-        </button>
-        <button
-          className={view === "history" ? "selected" : ""}
-          onClick={() => setView("history")}
-        >
-          走过的路
-        </button>
-      </div>
-      {view === "history" && (
-        <div className="track-controls">
-          <button
-            className="icon-button"
-            aria-label="前一天"
-            onClick={() => shiftDay(-1)}
-          >
-            <ChevronLeft size={18} />
-          </button>
-          <label>
-            日期
-            <input
-              aria-label="轨迹日期"
-              type="date"
-              value={day}
-              onChange={(e) => {
-                setDay(e.target.value);
-                setPosition(100);
-                setPlaying(false);
-              }}
-            />
-          </label>
-          <button
-            className="icon-button"
-            aria-label="后一天"
-            onClick={() => shiftDay(1)}
-          >
-            <ChevronRight size={18} />
-          </button>
-          <button
-            className="secondary"
-            onClick={() => {
-              setDay(today());
-              setPosition(100);
-              setPlaying(false);
-            }}
-          >
-            今天
-          </button>
-          <button
-            className="secondary"
-            onClick={() => {
-              setDay("");
-              setPosition(100);
-              setPlaying(false);
-            }}
-          >
-            人生总览
-          </button>
-          <label>
-            显示
-            <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-              <option value="both">我们两人</option>
-              <option value="mine">只看我</option>
-              <option value="partner">只看对方</option>
-            </select>
-          </label>
-        </div>
-      )}
-      <div className="track-stage">
-        {mapAllowed ? (
-          <MapBoundary>
-            <Suspense fallback={<MapLoading />}>
-              <TrackMap
-                points={view === "now" ? livePoints : shown}
-                ownerId={d.uid}
-                focus={focus}
-                viewKey={`${view}/${day}/${filter}`}
-                partnerName={partnerName}
-              />
-            </Suspense>
-          </MapBoundary>
-        ) : (
-          <div className="track-map-intro">
-            <Navigation size={40} />
-            <h2>下一次见面，地图上见</h2>
-            <p>
-              开启后加载地图服务，地图服务商将处理视野及显示坐标。位置分享仅限你们绑定的两人空间。
-            </p>
-            <button className="primary" onClick={() => setMapAllowed(true)}>
-              打开地图
-            </button>
-          </div>
-        )}
-        {mapAllowed && (
-          <div className="track-map-actions">
-            <button onClick={() => ownLatest ? locate("mine") : void locateMe()} disabled={locating}>
-              看我
-            </button>
-            <button onClick={() => locate("partner")} disabled={!partnerLatest}>
-              看对方
-            </button>
-            <button onClick={() => locate("both")}>看双方</button>
-          </div>
-        )}
-        <div className="track-legend">
-          <span>● 我</span>
-          <span>● {partnerName}</span>
-        </div>
-      </div>
-      <div className="location-feedback">
-        <button className="secondary" disabled={locating || busy} onClick={() => void locateMe()}>
-          <Navigation size={16}/>{locating ? '正在定位…' : isNative ? (recording ? '读取最新位置' : '允许定位并开始记录') : '更新我的位置'}
-        </button>
-        <p role="status">{locationStatus || (ownLatest ? `显示最后一次位置 · 精度约 ${Math.round(ownLatest.accuracy)} 米` : '尚未获取手机位置。点击上方按钮允许定位，地图会自动移动到你所在的位置。')}</p>
-        {!partnerLatest && <p>{couple?.partner ? '对方尚无可显示的位置，请对方打开足迹并允许定位；共享开启后自动同步。' : '绑定伴侣后，可以在这里看到双方共享的位置。'}</p>}
-      </div>
-      <div className="track-external">
-        {partnerLatest && <button className="text-button" onClick={()=>externalMap(partnerLatest)}>高德网页查看对方位置</button>}
-        <div className="track-actions">
-          <button
-            className="secondary"
-            disabled={!ownLatest}
-            onClick={() => ownLatest && externalMap(ownLatest)}
-          >
-            高德查看我的位置
-          </button>
-          <button
-            className="secondary"
-            disabled={!partnerLatest}
-            onClick={() => partnerLatest && externalMap(partnerLatest, true)}
-          >
-            打开高德 APP 导航到对方
-          </button>
-        </div>
-        <p>
-          点击会将目的地坐标交给高德，导航目标为对方最后共享的位置。手机需安装高德；微信内请用系统浏览器打开。未唤起时可使用网页入口。
-        </p>
-      </div>
-      {view === "history" && (
-        <>
-          <div className="track-timeline">
-            <button
-              className="icon-button"
-              aria-label={playing ? "暂停回放" : "播放轨迹"}
-              disabled={!selected.length}
-              onClick={() => {
-                if (position >= 100) setPosition(0);
-                setPlaying(!playing);
-              }}
-            >
-              {playing ? <Pause size={20} /> : <Play size={20} />}
-            </button>
-            <input
-              aria-label="轨迹回放进度"
-              type="range"
-              min="0"
-              max="100"
-              value={position}
-              disabled={!selected.length}
-              onChange={(e) => {
-                setPlaying(false);
-                setPosition(Number(e.target.value));
-              }}
-            />
-            <span>
-              {shown.at(-1)
-                ? new Date(shown.at(-1)!.capturedAt).toLocaleTimeString("zh-CN")
-                : "暂无轨迹"}
-            </span>
-          </div>
-          <div className="track-summary">
-            <span>
-              <strong>{selected.length}</strong> 个记录点
-            </span>
-            <span>
-              <strong>{km.toFixed(2)}</strong> km · 连续段估算
-            </span>
-            <span>
-              <strong>{pending}</strong> 点待自动同步
-            </span>
-          </div>
-        </>
-      )}
-      <div className="track-record-bar">
-        <div>
-          <strong>
-            {recording ? "正在记录我们的日常" : "从今天开始，留下足迹"}
-          </strong>
-          <p>
-            {isNative
-              ? "通知栏可随时停止；最新位置后台更新，历史轨迹回到 App 自动同步。"
-              : "网页关闭后停止定位；已保存轨迹会在下次打开时自动同步。"}
-          </p>
-        </div>
-        <button
-          className={recording ? "secondary" : "primary"}
-          disabled={busy || !d.user}
-          onClick={() => void (recording ? stop() : start())}
-        >
-          {recording ? "暂停记录" : "允许并开始记录"}
-        </button>
-      </div>
-      {isNative && recording && <p className="muted">后台位置：{nativeSync}</p>}
-      <div className="track-settings-grid">
-        <section className="settings-card">
-          <h2>
-            <Heart size={19} />
-            只在我们之间
-          </h2>
-          <p>
-            {couple?.partner
-              ? "同一空间已默认同步双方位置和历史路线，随时可以暂停。"
-              : "请先在设置中邀请并绑定伴侣。自己的轨迹仍会自动保存。"}
-          </p>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              aria-label="共享最新位置"
-              checked={couple?.share_live || false}
-              disabled={busy || !couple?.partner}
-              onChange={(e) =>
-                void action(
-                  () =>
-                    shareCouple(
-                      d.uid,
-                      "live",
-                      e.target.checked,
-                      couple?.space_id || null,
-                    ),
-                  "位置共享已更新",
-                )
-              }
-            />
-            共享最新位置
-          </label>
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              aria-label="共享历史路线"
-              checked={couple?.share_history || false}
-              disabled={busy || !couple?.partner}
-              onChange={(e) =>
-                void action(
-                  () =>
-                    shareCouple(
-                      d.uid,
-                      "history",
-                      e.target.checked,
-                      couple?.space_id || null,
-                    ),
-                  "历史路线共享已更新",
-                )
-              }
-            />
-            共享历史路线
-          </label>
-          <p className="muted">
-            暂停共享后，对方无法再获取新位置。已下载的历史副本无法远程收回。
-          </p>
-        </section>
-        <section className="settings-card">
-          <h2>
-            <Heart size={19} />
-            报个平安
-          </h2>
-          <p>轻轻点一下，把此刻的状态留给对方。</p>
-          <div className="checkin-actions">
-            {["我已到家", "出发啦", "一切都好"].map((note) => (
+      <div className="footprint-layout">
+        <div className="footprint-map-column">
+          {view === "history" && (
+            <div className="footprint-datebar">
               <button
-                key={note}
-                className="secondary"
-                disabled={busy || !couple?.partner}
-                onClick={() =>
-                  void action(
-                    () => checkIn(d.uid, note, couple?.space_id || null),
-                    "平安状态已分享给对方",
-                  )
-                }
+                className="icon-button"
+                aria-label="前一天"
+                onClick={() => shiftDay(-1)}
               >
-                {note}
+                <ChevronLeft size={18} />
               </button>
-            ))}
-          </div>
-          {couple?.note && (
-            <p className="muted">
-              我的状态：{couple.note} ·{" "}
-              {couple.note_at
-                ? new Date(couple.note_at).toLocaleString("zh-CN")
-                : ""}
+              <input
+                aria-label="轨迹日期"
+                type="date"
+                value={day}
+                onChange={(e) => {
+                  if (e.target.value) setDay(e.target.value);
+                  setPosition(100);
+                  setPlaying(false);
+                }}
+              />
+              <button
+                className="icon-button"
+                aria-label="后一天"
+                onClick={() => shiftDay(1)}
+              >
+                <ChevronRight size={18} />
+              </button>
+              <label>
+                <span className="sr-only">浏览范围</span>
+                <select
+                  aria-label="浏览范围"
+                  value={period}
+                  onChange={(e) => {
+                    setPeriod(e.target.value as Period);
+                    setPosition(100);
+                    setPlaying(false);
+                  }}
+                >
+                  <option value="day">这一天</option>
+                  <option value="month">这个月</option>
+                  <option value="year">这一年</option>
+                  <option value="all">全部年份</option>
+                </select>
+              </label>
               <button
                 className="text-button"
-                disabled={busy}
-                onClick={() =>
-                  void action(
-                    () => checkIn(d.uid, "", couple?.space_id || null),
-                    "已清除状态",
-                  )
-                }
+                onClick={() => {
+                  setDay(today());
+                  setPeriod("day");
+                  setPosition(100);
+                  setPlaying(false);
+                }}
               >
-                清除
+                今天
               </button>
+              <button
+                className="text-button"
+                onClick={() => {
+                  setPeriod("all");
+                  setPosition(100);
+                  setPlaying(false);
+                }}
+              >
+                人生总览
+              </button>
+              <select
+                aria-label="显示谁的轨迹"
+                value={filter}
+                onChange={(e) => {
+                  setFilter(e.target.value);
+                  setPosition(100);
+                  setPlaying(false);
+                }}
+              >
+                <option value="both">我们两人</option>
+                <option value="mine">只看我</option>
+                <option value="partner">只看对方</option>
+              </select>
+            </div>
+          )}
+          <div className="track-stage">
+            {mapAllowed ? (
+              <MapBoundary>
+                <Suspense fallback={<MapLoading />}>
+                  <TrackMap
+                    points={view === "now" ? livePoints : shown}
+                    ownerId={d.uid}
+                    focus={focus}
+                    viewKey={`${view}/${day}/${period}/${filter}`}
+                    partnerName={partnerName}
+                    pins={view === "history" ? pins : []}
+                  />
+                </Suspense>
+              </MapBoundary>
+            ) : (
+              <div className="track-map-intro">
+                <div className="map-intro-symbol">
+                  <MapPin size={36} />
+                  <Heart size={20} />
+                </div>
+                <h2>把生活，放回地图上</h2>
+                <p>
+                  看看彼此在哪里，也看看一起走过的路。打开地图后，底图服务商会接收地图视野请求。
+                </p>
+                <button className="primary" onClick={() => setMapAllowed(true)}>
+                  打开地图
+                </button>
+              </div>
+            )}
+            {mapAllowed && (
+              <div className="track-map-actions">
+                <button onClick={() => void locateMe()} disabled={locating}>
+                  {locating ? "定位中" : "看我"}
+                </button>
+                <button
+                  onClick={() => locate("partner")}
+                  disabled={!partnerLatest}
+                >
+                  看对方
+                </button>
+                <button
+                  onClick={() => {
+                    setFocus((p) => ({ target: "both", nonce: p.nonce + 1 }));
+                  }}
+                >
+                  看全部
+                </button>
+              </div>
+            )}
+            <div className="track-legend">
+              <span>● 我</span>
+              <span>● {partnerName}</span>
+            </div>
+          </div>
+          {view === "history" && (
+            <>
+              <div className="track-timeline">
+                <button
+                  className="icon-button"
+                  aria-label={playing ? "暂停回放" : "播放轨迹"}
+                  disabled={!selected.length}
+                  onClick={() => {
+                    if (position >= 100) setPosition(0);
+                    setPlaying(!playing);
+                  }}
+                >
+                  {playing ? <Pause size={20} /> : <Play size={20} />}
+                </button>
+                <input
+                  aria-label="轨迹回放进度"
+                  type="range"
+                  min="0"
+                  max="100"
+                  value={position}
+                  disabled={!selected.length}
+                  onChange={(e) => {
+                    setPlaying(false);
+                    setPosition(Number(e.target.value));
+                  }}
+                />
+                <span>
+                  {shown.at(-1)
+                    ? new Date(shown.at(-1)!.capturedAt).toLocaleTimeString(
+                        "zh-CN",
+                        { hour: "2-digit", minute: "2-digit" },
+                      )
+                    : "暂无轨迹"}
+                </span>
+              </div>
+              <div className="track-summary">
+                <span>
+                  <strong>{selected.length}</strong> 个记录点
+                </span>
+                <span>
+                  <strong>{km.toFixed(2)}</strong> km · 连续段估算
+                </span>
+                <span>
+                  <strong>{pending}</strong> 点待自动同步
+                </span>
+              </div>
+            </>
+          )}
+          <div className="couple-presence">
+            <button
+              className="presence-person mine"
+              onClick={() => locate("mine")}
+              disabled={!ownLatest}
+            >
+              <span className="presence-avatar">我</span>
+              <span>
+                <strong>{d.profile?.nickname || "我"}</strong>
+                <small>{positionTime(ownLatest, now)}</small>
+              </span>
+            </button>
+            <div className="presence-distance">
+              <Heart size={17} />
+              <strong>
+                {meters === null
+                  ? "等待新位置"
+                  : meters < 1000
+                    ? `约 ${Math.round(meters)} 米`
+                    : `约 ${(meters / 1000).toFixed(1)} 公里`}
+              </strong>
+              <small>两地直线距离</small>
+            </div>
+            <button
+              className="presence-person partner"
+              onClick={() => locate("partner")}
+              disabled={!partnerLatest}
+            >
+              <span className="presence-avatar">伴</span>
+              <span>
+                <strong>{partnerName}</strong>
+                <small>
+                  {couple?.partner
+                    ? couple.partner.sharing
+                      ? positionTime(partnerLatest, now)
+                      : "尚未共享位置"
+                    : "尚未配对"}
+                </small>
+              </span>
+            </button>
+          </div>
+          {couple?.partner?.note && (
+            <p className="partner-note">
+              <Heart size={15} />
+              {partnerName}：{couple.partner.note}
+              <time>
+                {couple.partner.note_at
+                  ? new Date(couple.partner.note_at).toLocaleString("zh-CN")
+                  : ""}
+              </time>
             </p>
           )}
-          <p className="muted">
-            对方打开网页或 App 时刷新查看，不发送系统推送。
-          </p>
-        </section>
-      </div>
-      <details className="track-advanced">
-        <summary>记录偏好与导出</summary>
-        <label>
-          记录模式
-          <select
-            disabled={recording || busy}
-            value={mode}
-            onChange={(e) => setMode(e.target.value as "daily" | "trip")}
-          >
-            <option value="daily">日常 · 更省电</option>
-            <option value="trip">出行 · 更密集</option>
-          </select>
-        </label>
-        <p>
-          登录后使用账号托管密钥自动加密，服务端具备恢复能力。地图缓存由设备保护。最新位置不代表实时追踪保证，请结合采集时间与精度判断。
-        </p>
-        <div className="track-actions">
-          <button
-            className="secondary"
-            onClick={() =>
-              download(
-                `我的足迹-${today()}.json`,
-                JSON.stringify({
-                  format: "together-tracks",
-                  version: 1,
-                  points: points
-                    .filter((p) => p.ownerId === d.uid)
-                    .map(validatePoint),
-                }),
-              )
-            }
-          >
-            <Download size={16} />
-            导出我的轨迹
-          </button>
+          <div className="location-feedback">
+            <button
+              className="secondary"
+              disabled={locating || busy}
+              onClick={() => void locateMe()}
+            >
+              <Navigation size={16} />
+              {locating
+                ? "正在定位…"
+                : isNative
+                  ? recording
+                    ? "读取最新位置"
+                    : "允许定位并开始记录"
+                  : "更新我的位置"}
+            </button>
+            <p role="status">
+              {locationStatus ||
+                (ownLatest
+                  ? `显示最后一次位置 · 精度约 ${Math.round(ownLatest.accuracy)} 米`
+                  : "尚未获取手机位置。允许定位后，地图会移动到你的位置。")}
+            </p>
+          </div>
+          <div className="track-record-bar">
+            <div>
+              <strong>
+                <span
+                  className={recording ? "record-dot active" : "record-dot"}
+                />
+                {recording ? "正在记录足迹" : "让日常留下足迹"}
+              </strong>
+              <p>
+                {isNative
+                  ? "通知栏可随时停止；最新位置后台更新，历史轨迹回到 App 自动同步。"
+                  : "网页关闭后停止定位；已保存轨迹会在下次打开时自动同步。"}
+              </p>
+            </div>
+            <button
+              className={recording ? "secondary" : "primary"}
+              disabled={busy}
+              onClick={() => void (recording ? stop() : start())}
+            >
+              {recording ? "暂停记录" : "允许并开始记录"}
+            </button>
+          </div>
+          {isNative && recording && (
+            <p className="muted">后台位置：{nativeSync}</p>
+          )}
+          <div className="track-external">
+            <div className="track-actions">
+              <button
+                className="secondary"
+                disabled={!partnerLatest}
+                onClick={() =>
+                  partnerLatest && externalMap(partnerLatest, true)
+                }
+              >
+                <Navigation size={16} />
+                打开高德 APP 导航到对方
+              </button>
+              <button
+                className="text-button"
+                disabled={!ownLatest}
+                onClick={() => ownLatest && externalMap(ownLatest)}
+              >
+                高德查看我的位置
+              </button>
+              {partnerLatest && (
+                <button
+                  className="text-button"
+                  onClick={() => externalMap(partnerLatest)}
+                >
+                  高德网页查看对方位置
+                </button>
+              )}
+            </div>
+            <p>
+              导航目的地为最后共享位置。未唤起高德时可用网页入口；微信内请用系统浏览器打开。
+            </p>
+          </div>
         </div>
-        <p className="muted">足迹按登录账号自动同步。电脑归档请在“归档”页面管理，无需导入旧版轨迹或输入恢复口令。</p>
+        <JourneyPanel
+          journeys={journeys}
+          points={selected}
+          day={day}
+          onFocus={focusPlace}
+          onNavigate={(p) => externalMap(p, true)}
+          onArchive={onArchive}
+          onWrite={onWrite}
+        />
+      </div>
+      <details className="footprint-preferences">
+        <summary>记录、共享与备份设置</summary>
+        <div className="track-settings-grid">
+          <section className="settings-card">
+            <h2>
+              <Heart size={19} />
+              只在我们之间
+            </h2>
+            <p>
+              {couple?.partner
+                ? "同一空间已默认同步双方位置和历史路线，随时可以暂停。"
+                : "请先在设置中邀请并绑定伴侣。自己的轨迹仍会自动保存。"}
+            </p>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                aria-label="共享最新位置"
+                checked={couple?.share_live || false}
+                disabled={busy || !couple?.partner}
+                onChange={(e) =>
+                  void action(
+                    () =>
+                      shareCouple(
+                        d.uid,
+                        "live",
+                        e.target.checked,
+                        couple?.space_id || null,
+                      ),
+                    "位置共享已更新",
+                  )
+                }
+              />
+              共享最新位置
+            </label>
+            <label className="checkbox">
+              <input
+                type="checkbox"
+                aria-label="共享历史路线"
+                checked={couple?.share_history || false}
+                disabled={busy || !couple?.partner}
+                onChange={(e) =>
+                  void action(
+                    () =>
+                      shareCouple(
+                        d.uid,
+                        "history",
+                        e.target.checked,
+                        couple?.space_id || null,
+                      ),
+                    "历史路线共享已更新",
+                  )
+                }
+              />
+              共享历史路线
+            </label>
+            <p className="muted">
+              暂停共享后，对方无法再获取新位置。已下载的历史副本无法远程收回。
+            </p>
+          </section>
+          <section className="settings-card">
+            <h2>
+              <Heart size={19} />
+              报个平安
+            </h2>
+            <p>轻轻点一下，把此刻的状态留给对方。</p>
+            <div className="checkin-actions">
+              {["我已到家", "出发啦", "一切都好"].map((note) => (
+                <button
+                  key={note}
+                  className="secondary"
+                  disabled={busy || !couple?.partner}
+                  onClick={() =>
+                    void action(
+                      () => checkIn(d.uid, note, couple?.space_id || null),
+                      "平安状态已分享给对方",
+                    )
+                  }
+                >
+                  {note}
+                </button>
+              ))}
+            </div>
+            {couple?.note && (
+              <p className="muted">
+                我的状态：{couple.note} ·{" "}
+                {couple.note_at
+                  ? new Date(couple.note_at).toLocaleString("zh-CN")
+                  : ""}
+                <button
+                  className="text-button"
+                  disabled={busy}
+                  onClick={() =>
+                    void action(
+                      () => checkIn(d.uid, "", couple?.space_id || null),
+                      "已清除状态",
+                    )
+                  }
+                >
+                  清除
+                </button>
+              </p>
+            )}
+            <p className="muted">
+              对方打开网页或 App 时刷新查看，不发送系统推送。
+            </p>
+          </section>
+        </div>
+        <details className="track-advanced">
+          <summary>记录偏好与导出</summary>
+          <label>
+            记录模式
+            <select
+              disabled={recording || busy}
+              value={mode}
+              onChange={(e) => setMode(e.target.value as "daily" | "trip")}
+            >
+              <option value="daily">日常 · 更省电</option>
+              <option value="trip">出行 · 更密集</option>
+            </select>
+          </label>
+          <p>
+            登录后使用账号托管密钥自动加密，服务端具备恢复能力。地图缓存由设备保护。最新位置不代表实时追踪保证，请结合采集时间与精度判断。
+          </p>
+          <div className="track-actions">
+            <button
+              className="secondary"
+              onClick={() =>
+                download(
+                  `我的足迹-${today()}.json`,
+                  JSON.stringify({
+                    format: "together-tracks",
+                    version: 1,
+                    points: points
+                      .filter((p) => p.ownerId === d.uid)
+                      .map(validatePoint),
+                  }),
+                )
+              }
+            >
+              <Download size={16} />
+              导出我的轨迹
+            </button>
+          </div>
+          <p className="muted">
+            足迹按登录账号自动同步。电脑归档请在“归档”页面管理，无需导入旧版轨迹或输入恢复口令。
+          </p>
+        </details>
       </details>
       {message && (
         <p className="track-message" role="status">

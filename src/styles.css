@@ -1325,3 +1325,11 @@ html[data-theme="night"] .partner-note{background:#243b36}html[data-theme="night
  .track-topline {gap:8px;flex-wrap:wrap;}
  .track-sync {min-width:0;overflow-wrap:anywhere;}
 }
+
+.mobile-more{display:none;}
+@media(max-width:600px){
+ .bottom-nav{overflow-x:hidden;justify-content:space-around;}
+ .bottom-nav button{min-height:44px;flex:1;}
+ .mobile-more{position:fixed;left:12px;right:12px;bottom:calc(78px + env(safe-area-inset-bottom));z-index:26;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--surface,#fff);border:1px solid var(--line);border-radius:16px;padding:14px 8px;box-shadow:0 6px 40px #203e4326;}
+ .mobile-more button{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;padding:14px 4px;border:0;background:none;color:var(--text);font-size:12px;min-height:60px;}
+}

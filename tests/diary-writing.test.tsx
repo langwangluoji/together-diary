@@ -41,6 +41,7 @@ function open() {
     visibility: v,
   }));
   render(<DiaryApp />);
+  fireEvent.click(screen.getAllByRole("button", { name: "此刻", exact:true })[0]);
   fireEvent.click(screen.getByRole("button", { name: "写今天的日记" }));
 }
 const pause = () =>

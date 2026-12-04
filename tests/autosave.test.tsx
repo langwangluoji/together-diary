@@ -11,6 +11,7 @@ it('saves typing after a pause and reuses the record for subsequent edits',async
  vi.useFakeTimers();
  api.save.mockImplementation(async (_k,p,v,old)=>({...old,payload:p,visibility:v}));
  render(<DiaryApp/>);
+ fireEvent.click(screen.getAllByRole('button',{name:'此刻',exact:true})[0]);
  fireEvent.click(screen.getByRole('button',{name:'写今天的日记'}));
  await act(async()=>{await vi.advanceTimersByTimeAsync(1000)});
  expect(api.save).not.toHaveBeenCalled();
@@ -28,7 +29,8 @@ it('serializes edits typed while saving and flushes before closing',async()=>{
  vi.useFakeTimers(); let release:()=>void=()=>{};
  api.save.mockImplementationOnce(async(_k,p,v,old)=>{await new Promise<void>(r=>{release=r});return {...old,payload:p,visibility:v}})
  .mockImplementation(async(_k,p,v,old)=>({...old,payload:p,visibility:v}));
- render(<DiaryApp/>);fireEvent.click(screen.getByRole('button',{name:'写今天的日记'}));
+ render(<DiaryApp/>);fireEvent.click(screen.getAllByRole('button',{name:'此刻',exact:true})[0]);
+ fireEvent.click(screen.getByRole('button',{name:'写今天的日记'}));
  fireEvent.change(screen.getByRole('textbox',{name:'标题'}),{target:{value:'first'}});
  await act(async()=>{await vi.advanceTimersByTimeAsync(1000)});
  fireEvent.change(screen.getByRole('textbox',{name:'标题'}),{target:{value:'latest'}});
@@ -41,7 +43,8 @@ it('serializes edits typed while saving and flushes before closing',async()=>{
 });
 it('allows closing after a save conflict and keeps the draft for recovery',async()=>{
  api.save.mockRejectedValue(new Error('conflict'));
- render(<DiaryApp/>);fireEvent.click(screen.getByRole('button',{name:'写今天的日记'}));
+ render(<DiaryApp/>);fireEvent.click(screen.getAllByRole('button',{name:'此刻',exact:true})[0]);
+ fireEvent.click(screen.getByRole('button',{name:'写今天的日记'}));
  fireEvent.change(screen.getByRole('textbox',{name:'标题'}),{target:{value:'recover me'}});
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'关闭编辑器'}));});
  expect(screen.queryByRole('dialog')).toBeNull();

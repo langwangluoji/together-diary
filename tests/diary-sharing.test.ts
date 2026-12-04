@@ -14,3 +14,9 @@ it('leaves other accounts, other spaces, trash, conflicts and non-diaries alone'
  expect(shareOwnDiary(record,'me','space')).toBeNull();
  expect(shareOwnDiary(r,'me',null)).toBeNull();
 });
+
+it('shares own footprint annotations after binding, without changing unrelated checkins',()=>{
+ const r=makeRecord('checkin',{title:'家',category:'footprint-place'},'me',null,'private');
+ expect(shareOwnDiary(r,'me','space')).toMatchObject({visibility:'couple',space_id:'space'});
+ expect(shareOwnDiary({...r,payload:{title:'打卡'}},'me','space')).toBeNull();
+});

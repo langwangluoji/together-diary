@@ -64,7 +64,7 @@ jobs:
           if-no-files-found: error
       - name: Assemble debug APK
         working-directory: android
-        run: bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+        run: bash gradlew :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: actions/upload-artifact@v7.0.2
         with:
           name: together-diary-android-TEST-debug

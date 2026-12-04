@@ -23,6 +23,7 @@ vi.mock("../src/lib/store", () => ({
 it("account switch unmounts editor and never copies the previous draft", () => {
   localStorage.clear();
   const view = render(<DiaryApp />);
+  fireEvent.click(screen.getAllByRole("button", { name: "此刻", exact:true })[0]);
   fireEvent.click(screen.getByRole("button", { name: "写今天的日记" }));
   fireEvent.change(screen.getByRole("textbox", { name: "标题" }), {
     target: { value: "A secret" },

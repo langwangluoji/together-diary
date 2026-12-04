@@ -1,3 +1,4 @@
+import { restoreTrackArchive } from '../tracks/restore';
 import { accountKeys, ownKey, withKeys, rememberLegacy } from "./account-keys";
 import { validatePoint } from "../tracks/model";
 import { useEffect, useRef, useState } from "react";
@@ -28,7 +29,7 @@ export function RelayPanel() {
   );
 }
 function AccountRelay({ owner }: { owner: string }) {
-  const { buildOwnBackup, importBackup } = useDiary();
+  const { buildOwnBackup, importBackup, ns } = useDiary();
   const [secret, setSecret] = useState(""),
     [email, setEmail] = useState(""),
     [scope, setScope] = useState<Scope>("archive");
@@ -60,6 +61,7 @@ function AccountRelay({ owner }: { owner: string }) {
   }
   useEffect(() => {
     mounted.current = true;
+    void refresh().catch(e=>{if(mounted.current)setStatus(e instanceof Error?e.message:"容量读取失败");});
     return () => {
       mounted.current = false;
     };
@@ -215,6 +217,25 @@ function AccountRelay({ owner }: { owner: string }) {
           />
         </label>
         <label>
+          恢复我的足迹归档（track 文件夹中的加密 JSON，可多选）
+          <input type="file" accept=".json" multiple onChange={e=>{
+            const files=Array.from(e.target.files||[]);e.target.value='';if(!files.length)return;
+            void run(async()=>{
+              if(files.length>100)throw new Error('每次最多恢复100份归档，请分批选择');
+              const keys=secret?[secret]:await accountKeys(owner,'track',owner);check();let total=0;
+              for(const file of files){
+                check();if(file.size>16777216)throw new Error('单份归档超过16 MiB');
+                const raw=await file.text();
+                const points=await withKeys(keys,key=>restoreTrackArchive(file.name,raw,owner,key));
+                check();const {putPoints}=await import("../tracks/db");check();await putPoints(ns,owner,points,false);total+=points.length;
+                window.dispatchEvent(new Event('tracks-restored'));
+              }
+              if(secret){check();await rememberLegacy(owner,'track',secret).catch(()=>{});}
+              return `已恢复 ${total} 个轨迹点到本机，重复点自动去重；到足迹选择对应日期查看。`;
+            });
+          }}/>
+        </label>
+        <label>
           受托导出电脑中的日记或足迹（使用原名 JSON）
           <input
             type="file"
@@ -274,7 +295,7 @@ function AccountRelay({ owner }: { owner: string }) {
                   a.download = `足迹恢复-${metadata.owner_id}.json`;
                   a.click();
                   setTimeout(() => URL.revokeObjectURL(url), 1000);
-                  return "已导出授权足迹，请交给原账户导入";
+                  return "已导出授权足迹供离线查看；在网站恢复请由原账户选择加密归档";
                 }
                 return finishRecovery(backup, metadata, false);
               });

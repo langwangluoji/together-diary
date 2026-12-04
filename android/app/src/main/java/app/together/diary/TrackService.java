@@ -109,11 +109,23 @@ public final class TrackService extends Service {
 
     private LocationListener makeListener(String sessionOwner, String segment, long sessionGeneration) {
         return new LocationListener() {
+            private final LocationQuality quality = new LocationQuality();
+            private String currentSegment = segment;
             @Override public void onLocationChanged(Location location) {
                 if (generation != sessionGeneration || active != TrackService.this || !sessionOwner.equals(owner)) return;
                 try {
-                    JSONObject point = point(location, segment);
+                    long receivedAt = System.currentTimeMillis();
+                    LocationQuality.Result verdict = quality.evaluate(new LocationQuality.Fix(
+                        location.getLatitude(), location.getLongitude(),
+                        location.hasAccuracy() ? location.getAccuracy() : Double.NaN,
+                        location.getTime(), location.getElapsedRealtimeNanos() / 1000000L),
+                        receivedAt, SystemClock.elapsedRealtime());
+                    if (!verdict.accepted) return;
+                    if (verdict.newSegment) currentSegment = UUID.randomUUID().toString();
+                    JSONObject point = point(location, currentSegment);
                     if (point != null) {
+                        point.put("receivedAt", receivedAt);
+                        if (location.getProvider() != null) point.put("provider", location.getProvider());
                         TrackQueue.open(TrackService.this).append(sessionOwner, point);
                         // A network/configuration failure must never interrupt local capture.
                         try { LatestUploader.offer(TrackService.this, sessionOwner, point); }
@@ -141,5 +153,3 @@ public final class TrackService extends Service {
         super.onDestroy();
     }
 }
-
-

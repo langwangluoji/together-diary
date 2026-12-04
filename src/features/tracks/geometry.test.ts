@@ -1,0 +1,8 @@
+import { expect,it } from 'vitest';
+import { displaySegments } from './geometry';
+import type { StoredPoint } from './model';
+const p=(i:number,longitude:number,ownerId='a'):StoredPoint=>({id:`${ownerId}${i}`,capturedAt:1000+i*60000,latitude:0,longitude,accuracy:5,segmentId:'s',source:'browser',coordinateSystem:'WGS84',ownerId,ns:'n',pending:false});
+it('splits antimeridian crossings without a Greenwich edge',()=>{const points=[p(0,179.999),p(1,-179.999)];expect(displaySegments(points,10)).toEqual([[points[0]],[points[1]]]);expect(displaySegments(points,10,{south:-1,north:1,west:-1,east:1})).toEqual([]);});
+it('preserves owner, segment, and missing interval boundaries',()=>{const points=[p(0,0),p(1,0.001),p(0,0,'b'),p(1,0.001,'b'),p(20,0.002),{...p(21,0.003),segmentId:'new'}];const segments=displaySegments(points,18);expect(segments).toHaveLength(4);expect(segments.every(s=>s.every(p=>p.ownerId===s[0].ownerId&&p.segmentId===s[0].segmentId))).toBe(true);});
+it('keeps crossing edges and never joins separate viewport visits',()=>{const points=[p(0,-0.002),p(1,0.002),p(2,0.003),p(3,0.002),p(4,-0.002)];const segments=displaySegments(points,20,{south:-0.001,north:0.001,west:-0.001,east:0.001});expect(segments).toHaveLength(2);expect(segments[0]).toEqual(points.slice(0,2));expect(segments[1]).toEqual(points.slice(3));});
+it('bounds 100k points and returns only original references',()=>{const points=Array.from({length:100000},(_,i)=>p(i,i*0.00001));const original=new Set(points);const output=displaySegments(points,18).flat();expect(output.length).toBeLessThanOrEqual(6000);expect(output.every(p=>original.has(p))).toBe(true);});

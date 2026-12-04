@@ -4,6 +4,8 @@ export type TrackPoint = {
   latitude: number;
   longitude: number;
   accuracy: number;
+  provider?: string;
+  receivedAt?: number;
   altitude?: number;
   speed?: number;
   heading?: number;
@@ -44,6 +46,8 @@ export function validatePoint(value: unknown): TrackPoint {
     if (p[field] !== undefined && !Number.isFinite(p[field]))
       throw new Error("轨迹附加数据不正确");
   return {
+    ...(typeof p.provider === "string" && p.provider.length <= 32 ? {provider:p.provider} : {}),
+    ...(Number.isSafeInteger(p.receivedAt) && p.receivedAt! > 0 ? {receivedAt:p.receivedAt} : {}),
     id: p.id,
     capturedAt: p.capturedAt,
     latitude: p.latitude,

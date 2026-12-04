@@ -6,8 +6,9 @@ import type { StoredPoint } from "./model";
 
 export type MapProps = {
   points: StoredPoint[];
+  pins?: {id:string;latitude:number;longitude:number;label:string}[];
   ownerId: string;
-  focus?: { target: string; nonce: number };
+  focus?: { target: string; nonce: number; latitude?:number; longitude?:number };
   viewKey?: string;
   partnerName?: string;
 };

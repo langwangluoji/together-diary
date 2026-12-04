@@ -60,12 +60,12 @@ const names: Record<Kind, string> = {
   focus: "专注",
 };
 const nav = [
+  ["tracks", "足迹", MapPin],
   ["home", "此刻", House],
   ["diary", "日记", BookHeart],
   ["photo", "相册", Images],
   ["schedule", "日程", CalendarDays],
   ["together", "我们", Heart],
-  ["tracks", "足迹", MapPin],
   ["archive", "归档", Archive],
   ["settings", "设置", Settings],
 ] as const;
@@ -104,9 +104,9 @@ export default function App() {
   const [aiOpen, setAiOpen] = useState(false);
   const d = useDiary();
   const [page, setPage] = useState(
-      location.hash.startsWith("#invite=") || isAuthReturn ? "settings" : "home",
+      location.hash.startsWith("#invite=") || isAuthReturn ? "settings" : "tracks",
     ),
-    [editor, setEditor] = useState<{ kind: Kind; old?: LocalRecord } | null>(
+    [editor, setEditor] = useState<{ kind: Kind; old?: LocalRecord; seed?:Payload } | null>(
       null,
     ),
     [query, setQuery] = useState(""),
@@ -138,7 +138,7 @@ export default function App() {
     )
       setLightbox(null);
   }, [d.records, lightbox]);
-  const rows = d.records.filter((r) => !r.deleted_at);
+  const rows = d.records.filter((r) => !r.deleted_at && !String(r.payload.category||"").startsWith("footprint-"));
   const run = async (fn: () => Promise<unknown>, success = "") => {
     try {
       await fn();
@@ -470,7 +470,7 @@ export default function App() {
           </button>
         </div>
       </aside>
-      <main>
+      <main className={page === "tracks" ? "footprint-main" : undefined}>
         <header className="topbar">
           <button
             className="mobile-menu icon-button"
@@ -845,10 +845,10 @@ export default function App() {
               )}
             </>
           )}
-          <div hidden={page !== "tracks"}><TracksPage /></div>
+          <div hidden={page !== "tracks"}><TracksPage onArchive={()=>go("archive")} onWrite={(date,placeId)=>setEditor({kind:"diary",seed:{title:"",date,content:"",...(placeId?{footprintPlaceId:placeId}:{})}})}/></div>
         </div>
-        <nav className="bottom-nav">
-          {nav.map(([id, label, Icon]) => (
+        <nav className="bottom-nav" aria-label="手机主导航">
+          {nav.filter(([id])=>["tracks","diary","photo","together"].includes(id)).map(([id, label, Icon]) => (
             <button
               key={id}
               className={page === id ? "active" : ""}
@@ -858,7 +858,9 @@ export default function App() {
               <span>{label}</span>
             </button>
           ))}
+          <button aria-label="更多功能" aria-expanded={mobile} onClick={()=>setMobile(!mobile)}><Menu size={19}/><span>更多</span></button>
         </nav>
+        {mobile&&<div className="mobile-more" role="group" aria-label="全部功能">{nav.map(([id,label,Icon])=><button key={id} onClick={()=>go(id)}><Icon size={20}/>{label}</button>)}</div>}
         <footer>
           两人日记 <Heart size={11} /> 把生活写给彼此
         </footer>
@@ -870,6 +872,7 @@ export default function App() {
           key={editor.old?.id || editor.kind}
           kind={editor.kind}
           old={editor.old}
+          seed={editor.seed}
           close={() => setEditor(null)}
           run={run}
         />
@@ -979,17 +982,19 @@ function Calendar({
 function Editor({
   kind,
   old,
+  seed,
   close,
   run,
 }: {
   kind: Kind;
   old?: LocalRecord;
+  seed?: Payload;
   close: () => void;
   run: (f: () => Promise<unknown>, s?: string) => Promise<void>;
 }) {
   const d = useDiary(),
     partner = Boolean(old && old.owner_id !== d.uid),
-    key = `draft:${d.ns}:${old?.id || kind}`;
+    key = `draft:${d.ns}:${old?.id || (seed ? `${kind}:${seed.date}:${seed.footprintPlaceId || "journey"}` : kind)}`;
   const [draft] = useState(() => {
     try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
   });
@@ -1000,7 +1005,7 @@ function Editor({
     try {
       const value = (
         draft?.payload || draft ||
-        old?.payload || {
+        old?.payload || seed || {
           title: "",
           date: today(),
           content: "",
