@@ -20,22 +20,22 @@
 - 旧加密档迁移与离线重试不丢点，地图刷新不强行移动视图。
 
 ### Task 1: 数据接口与权限
-- [ ] 在 tests/account-location-sql.test.ts 加入 PGlite 行为测试并观察失败。
-- [ ] 新迁移实现 relay_account_key(owner,kind,actor)、couple_state(actor)、couple_share(field,enabled,space,actor)、couple_position(point,actor)、couple_checkin(note,space,actor)、设备注册/写入/撤销接口。
-- [ ] Vault 在测试中使用最小适配表，生产使用真实 Vault；验证授权、撤销、用途隔离和时间校验。
+- [x] 在 tests/account-location-sql.test.ts 加入 PGlite 行为测试并观察失败。
+- [x] 新迁移实现 relay_account_key(owner,kind,actor)、couple_state(actor)、couple_share(field,enabled,space,actor)、couple_position(point,actor)、couple_checkin(note,space,actor)、设备注册/写入/撤销接口。
+- [x] Vault 在测试中使用最小适配表，生产使用真实 Vault；验证授权、撤销、用途隔离和时间校验。
 
 ### Task 2: 自动同步与地图
-- [ ] 测试新鲜度、距离和自动同步无需口令、默认不请求位置。
-- [ ] 新增 account-keys.ts、couple.ts、presence.ts；改 TracksPage/TrackMap 和样式。
-- [ ] RelayPanel 默认账号密钥，旧口令置于高级恢复；导出个人恢复密钥文件。
-- [ ] 全套测试和生产构建。
+- [x] 测试新鲜度、距离和自动同步无需口令、默认不请求位置。
+- [x] 新增 account-keys.ts、couple.ts、presence.ts；改 TracksPage/TrackMap 和样式。
+- [x] RelayPanel 默认账号密钥，旧口令置于高级恢复；导出个人恢复密钥文件。
+- [x] 全套测试和生产构建。
 
 ### Task 3: 原生位置同步
-- [ ] Android 仪器测试 Keystore 凭据存取、清除及输出格式。
-- [ ] 新增 LatestUploader.java；凭据不含账号 token，后台仅更新最新位置；通知停止后终止上传，登出清除。
-- [ ] 桥接启动配置、续期和退出清理；同签名增版本 APK。
+- [x] Android 仪器测试 Keystore 凭据存取、清除及输出格式。
+- [x] 新增 LatestUploader.java；凭据不含账号 token，后台仅更新最新位置；通知停止后终止上传，登出清除。
+- [x] 桥接启动配置、续期和退出清理；同签名增版本 APK。
 
 ### Task 4: 验证与发布
-- [ ] 独立审查和问题修复，SQL 真实迁移及无私密数据权限核验。
-- [ ] 移动/桌面 UI 检查、完整测试、GitHub push、Pages/Android workflow 验证。
-- [ ] 发布 APK、更新使用说明和保存路径。
+- [x] 独立审查和问题修复，SQL 真实迁移及无私密数据权限核验。
+- [x] 移动/桌面 UI 检查、完整测试、GitHub push、Pages/Android workflow 验证。
+- [x] 发布 APK、更新使用说明和保存路径。
