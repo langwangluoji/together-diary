@@ -72,7 +72,8 @@ public final class TrackService extends Service {
             locations = getSystemService(LocationManager.class);
             boolean trip = "trip".equals(intent.getStringExtra("mode"));
             long interval = trip ? 5000L : 60000L;
-            float distance = trip ? 5f : 25f;
+            // Stationary fixes are evidence of a stay; minDistance must not suppress them.
+            float distance = 0f;
             boolean precise = ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
             boolean gps = precise && locations.isProviderEnabled(LocationManager.GPS_PROVIDER);
             boolean network = locations.isProviderEnabled(LocationManager.NETWORK_PROVIDER);

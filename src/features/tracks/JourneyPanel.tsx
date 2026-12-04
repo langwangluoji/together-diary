@@ -1,3 +1,4 @@
+import { isObservation } from "./journey-quality";
 import { RouteSummary } from "./RouteSummary";
 import { useMemo, useState, useEffect } from "react";
 import {
@@ -23,8 +24,10 @@ const time = (t: number) =>
     hour: "2-digit",
     minute: "2-digit",
   });
-const duration = (a: number, b: number) =>
-  b === a ? "瞬时位置" : `${Math.max(1, Math.round((b - a) / 60000))} 分钟`;
+const duration = (a: number, b: number) => {
+  const minutes=Math.max(1, Math.round((b-a)/60000));
+  return a===b ? "瞬时位置" : minutes<60 ? `${minutes} 分钟` : `${Math.floor(minutes/60)} 小时${minutes%60 ? ` ${minutes%60} 分钟` : ""}`;
+};
 function MemoryPhoto({ media }: { media: Media }) {
   const d = useDiary(),
     [url, setUrl] = useState("");
@@ -70,6 +73,7 @@ export function JourneyPanel({
   onWrite?: (day: string, placeId?: string) => void;
 }) {
   const [showSummary, setShowSummary] = useState(false);
+  const [showObservations, setShowObservations] = useState(false);
   const d = useDiary(),
     [tab, setTab] = useState<"journey" | "memories" | "places">("journey"),
     [limit, setLimit] = useState(40),
@@ -90,14 +94,17 @@ export function JourneyPanel({
     () => footprintRecords(records),
     [records],
   );
+  const observations = events.filter(isObservation);
+  const visibleEvents = showObservations ? events : events.filter(e => !isObservation(e));
   const memories = relatedMemories(records, day, placeId);
   const currentOpened = opened
     ? records.find((r) => r.id === opened.id && !r.deleted_at)
     : null;
   useEffect(() => {
     setLimit(40);
+    setShowObservations(false);
     setSelected(null);
-  }, [day, d.ns]);
+  }, [day, summaryLabel, d.ns]);
   const who = (owner: string) =>
     owner === d.uid
       ? "我"
@@ -194,8 +201,8 @@ export function JourneyPanel({
         <>
           <div className="journey-statline">
             <span>{events.filter((e) => e.kind === "stay").length} 次停留</span>
-            <span>{shared.length} 次同行</span>
-            <span>
+            <span>{shared.length} 次附近同时停留</span>
+            <span>估算里程
               {(events.reduce((n, e) => n + e.distance, 0) / 1000).toFixed(1)}{" "}
               km
             </span>
@@ -209,8 +216,12 @@ export function JourneyPanel({
               </p>
             </div>
           )}
+          {observations.length > 0 && <div className="journey-observations">
+            <span>{observations.length} 段零散位置，暂不足以确认行程</span>
+            <button className="text-button" aria-expanded={showObservations} onClick={()=>setShowObservations(v=>!v)}>{showObservations ? "收起零散位置" : "展开零散位置"}</button>
+          </div>}
           <ol className="journey-events">
-            {events.slice(0, limit).map((event) => {
+            {visibleEvents.slice(0, limit).map((event) => {
               const correction = corrections.find(
                   (r) =>
                     r.owner_id === event.ownerId &&
@@ -238,12 +249,12 @@ export function JourneyPanel({
                         ? "在这里停留"
                         : event.kind === "gap"
                           ? "记录中断"
-                          : modeLabels[mode]}
+                          : isObservation(event) ? "位置记录" : mode === "unknown" ? "移动 · 方式待确认" : `${modeLabels[mode]} · 估计`}
                     </button>
                     <p>
                       {time(event.start)} — {time(event.end)} ·{" "}
                       {duration(event.start, event.end)}
-                      {event.kind === "move"
+                      {event.kind === "move" && !isObservation(event)
                         ? ` · ${(event.distance / 1000).toFixed(2)} km`
                         : ""}
                     </p>
@@ -274,7 +285,7 @@ export function JourneyPanel({
                           <Navigation size={13} />
                           查看路线
                         </button>
-                        {event.kind === "move" && event.ownerId === d.uid && (
+                        {event.kind === "move" && !isObservation(event) && event.ownerId === d.uid && (
                           <label>
                             出行方式
                             <select
@@ -305,7 +316,7 @@ export function JourneyPanel({
               );
             })}
           </ol>
-          {events.length > limit && (
+          {visibleEvents.length > limit && (
             <button
               className="secondary"
               onClick={() => setLimit((n) => n + 40)}
@@ -315,7 +326,7 @@ export function JourneyPanel({
           )}
           {!!events.length && (
             <p className="journey-hint">
-              出行方式由轨迹估算，可手动修正。原始位置保留在设备中。
+              里程经过漂移过滤，仍是估算；记录中断不补算距离。附近同时停留不等于确认同行。原始位置保留，可展开零散记录。
             </p>
           )}
         </>

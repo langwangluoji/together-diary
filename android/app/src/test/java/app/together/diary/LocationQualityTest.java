@@ -71,4 +71,12 @@ public class LocationQualityTest {
         assertFalse(accept(q,10000,40,110).accepted);
         assertFalse(accept(q,15000,45,105).accepted);
         assertTrue(accept(q,20000,31,121).accepted);
-    }}
+    }    @Test public void stationaryDailyFixesKeepTwentyMinutesOfStayEvidence() {
+        LocationQuality quality = new LocationQuality();
+        for (int minute=0; minute<=20; minute++) {
+            LocationQuality.Result result=accept(quality,minute*60000L,31,121);
+            assertTrue(result.accepted);
+            assertFalse(result.newSegment);
+        }
+    }
+}

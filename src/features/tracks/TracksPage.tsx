@@ -940,7 +940,7 @@ export function TracksPage({
               </strong>
               <p>
                 {isNative
-                  ? "通知栏可随时停止；最新位置后台更新，历史轨迹回到 App 自动同步。"
+                  ? "锁屏后可继续记录，通知栏可停止；最新位置后台更新，历史轨迹回到 App 补传。强行停止或重启后需重新开启。"
                   : "网页关闭后停止定位；已保存轨迹会在下次打开时自动同步。"}
               </p>
             </div>
@@ -1118,10 +1118,11 @@ export function TracksPage({
               value={mode}
               onChange={(e) => setMode(e.target.value as "daily" | "trip")}
             >
-              <option value="daily">日常 · 更省电</option>
-              <option value="trip">出行 · 更密集</option>
+              <option value="daily">日常 · 约 60 秒采样</option>
+              <option value="trip">出行 · 约 5 秒采样</option>
             </select>
           </label>
+          <p className="muted">{isNative ? "采样间隔由系统调度，静止时也会请求定位。荣耀／小米请允许后台运行并解除电池限制，开启精确位置与记录通知。" : "网页仅适合前台记录；持续锁屏记录请安装安卓 APP。"}</p>
           <p>
             登录后使用账号托管密钥自动加密，服务端具备恢复能力。地图缓存由设备保护。最新位置不代表实时追踪保证，请结合采集时间与精度判断。
           </p>

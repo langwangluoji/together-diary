@@ -86,7 +86,7 @@ export function splitSegments<T extends TrackPoint>(points: T[]): T[][] {
   }
   return segments;
 }
-export function distance(a: TrackPoint, b: TrackPoint) {
+export function distance(a: Pick<TrackPoint, "latitude" | "longitude">, b: Pick<TrackPoint, "latitude" | "longitude">) {
   const r = Math.PI / 180,
     dlat = (b.latitude - a.latitude) * r,
     dlon = (b.longitude - a.longitude) * r;

@@ -1,3 +1,4 @@
+import { cleanJourneyPoints, estimatedDistance } from "./journey-quality";
 import { distance, type StoredPoint } from "./model";
 
 export type TransportMode = "unknown" | "walking" | "cycling" | "driving";
@@ -96,10 +97,7 @@ function event(points: StoredPoint[], kind: "stay" | "move"): JourneyEvent {
   const meters =
     kind === "stay"
       ? 0
-      : points.reduce(
-          (sum, p, i) => sum + (i ? distance(points[i - 1], p) : 0),
-          0,
-        );
+      : estimatedDistance(points);
   const speed =
     meters / Math.max(1, (last.capturedAt - first.capturedAt) / 1000);
   return {
@@ -166,10 +164,36 @@ function staySearch(run: StoredPoint[]) {
   };
   return (start: number) => outside(root, start + 1, run[start]);
 }
+/** Nearby short activity between two established stays belongs to one visit.
+ * Never combine across a gap, segment restart, or a substantial excursion. */
+function mergeNearbyStays(events: JourneyEvent[]): JourneyEvent[] {
+  const owners = new Map<string, JourneyEvent[]>();
+  for (const e of events) { const rows=owners.get(e.ownerId)||[]; rows.push(e); owners.set(e.ownerId,rows); }
+  const output: JourneyEvent[]=[];
+  for (const rows of owners.values()) {
+    for(let i=0;i<rows.length;i++) {
+      const first=rows[i];
+      if(first.kind!=="stay") {output.push(first);continue;}
+      const combined=[...first.points], ids=new Set(combined.map(p=>p.id));
+      let last=first, merged=false;
+      while(i+2<rows.length) {
+        const move=rows[i+1], next=rows[i+2];
+        if(move.kind!=="move" || next.kind!=="stay" || move.end-move.start>120000 || move.distance>150
+          || next.start-last.end>120000 || distance(first,next)>60
+          || ![...move.points,...next.points].every(p=>p.segmentId===first.points[0].segmentId)
+          || !move.points.every(p=>distance(first,p)<=120)) break;
+        for(const point of [...move.points,...next.points]) if(!ids.has(point.id)) {combined.push(point);ids.add(point.id);}
+        merged=true; last=next; i+=2;
+      }
+      output.push(merged?event(combined,"stay"):first);
+    }
+  }
+  return output;
+}
 export function buildJourney(points: StoredPoint[]): JourneyEvent[] {
   const result: JourneyEvent[] = [],
     previous = new Map<string, StoredPoint>();
-  for (const run of sourceSegments(points)) {
+  for (const run of sourceSegments(cleanJourneyPoints(points))) {
     const first = run[0],
       prior = previous.get(first.ownerId);
     if (prior && first.capturedAt > prior.capturedAt)
@@ -207,7 +231,7 @@ export function buildJourney(points: StoredPoint[]): JourneyEvent[] {
     )
       result.push(event(run.slice(moveStart), "move"));
   }
-  return result.sort(
+  return mergeNearbyStays(result).sort(
     (a, b) => a.start - b.start || a.ownerId.localeCompare(b.ownerId),
   );
 }

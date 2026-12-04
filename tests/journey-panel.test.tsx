@@ -108,3 +108,12 @@ it("shows only current records and opens a linked diary on its selected date", (
   fireEvent.click(screen.getByText("写这一天的日记"));
   expect(onWrite).toHaveBeenCalledWith("2026-12-01", "place");
 });
+
+it("collapses isolated observations and explains estimated mileage", () => {
+ render(<JourneyPanel points={[points[0]]} day="2026-12-01" onFocus={vi.fn()} onNavigate={vi.fn()}/>);
+ expect(screen.queryByText("位置记录")).toBeNull();
+ fireEvent.click(screen.getByRole("button", {name: /展开.*零散位置/}));
+ expect(screen.getByText("位置记录")).toBeTruthy();
+ expect(screen.queryByText(/0.00 km/)).toBeNull();
+ expect(screen.getByText(/估算里程/)).toBeTruthy();
+});
