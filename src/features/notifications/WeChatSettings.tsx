@@ -47,6 +47,11 @@ function AccountWeChatSettings({ ownerId, hasSpace }: { ownerId: string; hasSpac
     } catch (caught) {
       if (!request.signal.aborted) {
         setError(caught instanceof Error ? caught.message : "请求失败，请重试。");
+        if (body.action === "start" || body.action === "test") {
+          // A send can return an error after the backend has saved its latest state.
+          const updated = await requestWeChat(ownerId, { action: "status" }, request.signal).catch(() => null);
+          if (updated && !request.signal.aborted) setStatus(updated);
+        }
       }
     } finally {
       if (!request.signal.aborted) {
@@ -103,7 +108,10 @@ function AccountWeChatSettings({ ownerId, hasSpace }: { ownerId: string; hasSpac
       </>}
 
       {!status.bound && status.pending && !restart && <form onSubmit={verify}>
-        <p>请打开微信，找到 ClawBot 发来的六位验证码。{expires && "有效期至 " + expires + "。"}</p>
+        {status.lastStatus === "accepted"
+          ? <p>推送服务已受理验证码请求，请在微信的 ClawBot 聊天中查看。</p>
+          : <p role="status">推送服务暂未确认发送验证码。已收到时可直接填写，未收到时请给 ClawBot 发一条消息，等待至少 60 秒后重新获取。</p>}
+        {expires && <p>验证码有效期至 {expires}。</p>}
         <label>微信验证码
           <input value={code} onChange={event => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))}
             type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} required />
@@ -128,7 +136,14 @@ function AccountWeChatSettings({ ownerId, hasSpace }: { ownerId: string; hasSpac
             <input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} />
             允许两人日记保存 Token 并通过 PushPlus 发送验证码和日记提醒。
           </label>
-          <div className="track-actions"><button className="primary" disabled={busy || !consent || !token.trim()}>发送验证码</button></div>
+          <div className="track-actions">
+            <button className="primary" disabled={busy || !consent || !token.trim()}>发送验证码</button>
+            {status.pending && <button className="text-button" type="button" disabled={busy} onClick={() => {
+              setToken("");
+              setConsent(false);
+              setRestart(false);
+            }}>填写已有验证码</button>}
+          </div>
         </form>
       </>}
 

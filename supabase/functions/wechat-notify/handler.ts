@@ -1,11 +1,17 @@
 import { readLimitedBody } from '../diary-summary/policy.ts';
-import { sendWechat } from './provider.ts';
+import { sendWechatDetailed } from './provider.ts';
 type Env=Record<string,string|undefined>;
 const errors:Record<string,[number,string]>={
  ACTIVE_SESSION_REQUIRED:[401,'请重新登录后再试。'],INVALID_INPUT:[400,'请检查输入内容。'],
  CHALLENGE_INVALID:[400,'验证码错误或已过期。'],ALREADY_BOUND:[409,'请先解除当前绑定。'],
- TOKEN_UNAVAILABLE:[409,'该令牌当前无法绑定。'],RATE_LIMITED:[429,'发送次数已达限制，请稍后再试。'],
+ TOKEN_UNAVAILABLE:[409,'该令牌当前无法绑定。'],RATE_LIMITED:[429,'两次发送至少间隔 60 秒，每个 UTC 日最多发送 10 次。'],
  NOT_BOUND:[409,'请先完成微信绑定。'],PROVIDER_FAILED:[502,'通知服务暂未确认受理，请稍后重试。'],
+ PROVIDER_TOKEN_INVALID:[422,'请重新复制 PushPlus 的发送消息令牌。'],
+ PROVIDER_IDENTITY_REQUIRED:[422,'请先在 PushPlus 完成实名认证。'],
+ PROVIDER_ACCOUNT_RESTRICTED:[429,'PushPlus 已限制该账号，请暂停发送并查看账号状态。'],
+ PROVIDER_API_DISABLED:[422,'PushPlus 未授权此次请求，请检查开放接口是否启用。'],
+ PROVIDER_IP_DENIED:[422,'PushPlus 拒绝了请求来源，请检查开放接口 IP 白名单。'],
+ PROVIDER_CREDIT_LOW:[422,'PushPlus 账号积分不足，请查看账号余额。'],
  UNAVAILABLE:[503,'微信提醒服务暂时不可用。']
 };
 const origins=new Set(['https://langwangluoji.github.io','http://127.0.0.1:5173','http://localhost:5173','https://localhost','http://localhost']);
@@ -45,10 +51,10 @@ export async function handleWechat(req:Request,env:Env,fetcher:typeof fetch=fetc
   let result=await rpc(action,action==='start'?{p_token:token,p_code:code,p_consent:true}:action==='verify'?{p_code:input.code}:{});
   if(result.error)return fail(result.error);
   if(action==='start'||action==='test'){
-   const status=await sendWechat(action==='start'?token:result.token,action==='start'?'challenge':'test',fetcher,code);
-   result=await rpc('record',{p_secret_id:result.secret_id,p_result:status==='accepted'?'accepted':'failed'});
+   const delivery=await sendWechatDetailed(action==='start'?token:result.token,action==='start'?'challenge':'test',fetcher,code);
+   result=await rpc('record',{p_secret_id:result.secret_id,p_result:delivery.result==='accepted'?'accepted':'failed'});
    if(result.error)return fail(result.error);
-   if(status!=='accepted')return fail('PROVIDER_FAILED');
+   if(delivery.result!=='accepted')return fail(delivery.error||'PROVIDER_FAILED');
   }
   return reply(200,{bound:result.bound===true,pending:result.pending===true,pendingExpiresAt:result.pendingExpiresAt,lastStatus:result.lastStatus,lastAttemptAt:result.lastAttemptAt,message:action==='start'?'通知服务已受理验证码，请在微信中查看。':action==='verify'?'微信提醒已绑定。':action==='test'?'通知服务已受理测试提醒。':undefined});
  }catch{return fail('UNAVAILABLE');}

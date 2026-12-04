@@ -1,6 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { FunctionsHttpError } from "@supabase/supabase-js";
 import { WeChatSettings } from "./WeChatSettings";
 import { cloud } from "../../lib/cloud";
 
@@ -79,4 +80,38 @@ it("clears the old form and discards an old response when the account changes", 
   session.id = "";
   view.rerender(<WeChatSettings />);
   expect(screen.queryByLabelText("PushPlus Token")).toBeNull();
+});
+
+it("shows a failed challenge after a send error and offers retry or verification", async () => {
+  render(<WeChatSettings />);
+  await screen.findByRole("button", { name: "发送验证码" });
+  invoke.mockResolvedValueOnce({
+    data: null,
+    error: new FunctionsHttpError(Response.json({ error: "PROVIDER_TOKEN_INVALID" }, { status: 502 })),
+  });
+  invoke.mockResolvedValueOnce({
+    data: { bound: false, pending: true, lastStatus: "failed" },
+    error: null,
+  });
+  fireEvent.change(screen.getByLabelText("PushPlus Token"), { target: { value: "mock-token" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+  expect((await screen.findByRole("alert")).textContent).toMatch(/Token 无效/);
+  expect(await screen.findByText(/推送服务暂未确认发送验证码/)).toBeTruthy();
+  expect(screen.getByLabelText("微信验证码")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "重新获取验证码" }));
+  expect((screen.getByLabelText("PushPlus Token") as HTMLInputElement).value).toBe("");
+});
+
+it("explains both the minimum send interval and daily quota", async () => {
+  render(<WeChatSettings />);
+  await screen.findByRole("button", { name: "发送验证码" });
+  invoke.mockResolvedValueOnce({
+    data: null,
+    error: new FunctionsHttpError(Response.json({ error: "RATE_LIMITED" }, { status: 429 })),
+  });
+  fireEvent.change(screen.getByLabelText("PushPlus Token"), { target: { value: "mock-token" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByRole("button", { name: "发送验证码" }));
+  expect((await screen.findByRole("alert")).textContent).toBe("请求过于频繁，请至少等待60秒后再试；每天最多发送10次验证码或测试通知。");
 });
