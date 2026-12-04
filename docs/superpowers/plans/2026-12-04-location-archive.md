@@ -21,30 +21,32 @@
 
 ### Task 1: Encrypted relay and recovery
 Files: src/features/relay/*, supabase/migrations/*relay*, tests/relay*. Interfaces: documented in src/features/relay/README.md before implementation; crypto encrypt/decrypt immutable identity AAD, client upload/list/receipt/grant/revoke, RelayPanel accepts buildBackup/importBackup from diary context. SQL uses existing auth.uid and membership. Tests red then green for encryption, RLS, revoke and GC eligibility. Do not deploy before controller review.
-- [ ] Write failing crypto/SQL authorization tests; run focused tests.
-- [ ] Implement encryption, limited authenticated RPCs, client and recovery UI.
-- [ ] Run focused tests and document interface and limitations.
+- [x] Write failing crypto/SQL authorization tests; run focused tests.
+- [x] Implement encryption, limited authenticated RPCs, client and recovery UI.
+- [x] Run focused tests and document interface and limitations.
 
 ### Task 2: Android native recorder
 Files: android/*, capacitor.config.*, .github/workflows/android.yml, docs/android.md. Interface Capacitor plugin TogetherLocation: start({ownerId,mode:'daily'|'trip'}), stop(), status()->{recording,ownerId,count}, read({ownerId,limit})->{points:TrackPoint[]}, acknowledge({ownerId,ids:string[]}). Register plugin; pin Capacitor compatible version and tell root dependencies needed. Capture uses Keystore AES encryption and account-specific records, no automatic restart against consent. Build workflow installs dependencies, bundles local website, sync and Gradle assembleDebug. Tests for filtering/serialization where practical; actual native build required in CI.
-- [ ] Specify tests for point validation and account isolation; run failing tests where JVM available.
-- [ ] Implement local service/plugin and CI build, document device consent and pending true background cloud upload.
-- [ ] Verify native build or report precise blocker; no fabricated runtime validation.
+- [x] Specify tests for point validation and account isolation; run failing tests where JVM available.
+- [x] Implement local service/plugin and CI build, document device consent and pending true background cloud upload.
+- [x] Verify native build or report precise blocker; no fabricated runtime validation.
 
 ### Task 3: Windows archive
 Files: desktop/*, tests/archive*. Interface REST relay_items and receipt RPC from Task1; archive SHA256 is hash of canonical JSON envelope encoded UTF8 (JSON.stringify). Token DPAPI, atomic write/read verify, path uuid validation, no delete without owner opt-in and server conditions. Provide --help, --once, polling and opt-in start-at-logon setup; document independent node runtime requirement. Shared crypto format as Task1.
-- [ ] Test traversal, digest mismatch, interrupted save before receipt.
-- [ ] Implement CLI archive and safe scheduled-task installer.
-- [ ] Run tests, --help, simulated integration.
+- [x] Test traversal, digest mismatch, interrupted save before receipt.
+- [x] Implement CLI archive and safe scheduled-task installer.
+- [x] Run tests, --help, simulated integration.
 
 ### Task 4: Web tracks/integration
 Files: src/features/tracks/*, src/App.tsx, src/styles.css, package.json/lock, tests/tracks*. Track persistence and map renderer, native adapter, browser foreground capture, date/source filters/playback, sync encrypted batches via Task1. Keep settings explicit and surface failures.
-- [ ] Tests red then green for validation, gaps, account namespace and async capture.
-- [ ] Implement map and capture UI + archive/recovery navigation.
-- [ ] Integrate tasks; run pnpm test, pnpm build and fresh review.
+- [x] Tests red then green for validation, gaps, account namespace and async capture.
+- [x] Implement map and capture UI + archive/recovery navigation.
+- [x] Integrate tasks; run pnpm test, pnpm build and fresh review.
 
 ### Task 5: Publish/verify
-- [ ] Review security and failure behavior; fix findings.
-- [ ] Apply additive SQL migration after local RLS tests; inspect live schema/advisors.
-- [ ] Commit only original sources; push GitHub; verify Pages and Android workflow results.
-- [ ] Update README/progress and provide exact save paths, URLs and remaining hardware checks.
+- [x] Review security and failure behavior; fix findings.
+- [x] Apply additive SQL migration after local RLS tests; inspect live schema/advisors.
+- [x] Commit only original sources; push GitHub; verify Pages and Android workflow results.
+- [x] Update README/progress and provide exact save paths, URLs and remaining hardware checks.
+
+Validation: implementation and publication complete for the explicitly scoped first version. 96 automated tests (93 baseline additions + 3 magic-link fix), final native build/device tests and Pages workflow successful. Actual Honor/Xiaomi field testing pending; native background network sync and original-media migration are documented follow-on work.

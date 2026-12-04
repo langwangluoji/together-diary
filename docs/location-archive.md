@@ -42,8 +42,19 @@
 
 ## 验证记录
 
-本版已完成自动化测试、生产构建、浏览器实际打开地图与未登录归档入口检查；Android 中间版本通过 APK 构建与 Android 15 模拟器三项测试。最终提交的 Actions 结果以 GitHub 为准。荣耀/小米锁屏连续轨迹、电量、真实邮箱电脑登录、Windows 登录启动以及真实双方联网同步仍需设备验收。
+本版已完成自动化测试、生产构建、浏览器实际打开地图与未登录归档入口检查；最终代码 e3155a7 已通过网页部署和 Android 构建/Android 15 模拟器测试（Actions 47251651368 / 47251651268）。固定签名 beta APK 已核对包名 app.together.diary、versionCode 8、签名证书 SHA256 46d975db8d2bd8eb9349edee5e42d1bb3ca02f806b733c6e7f7fa4611dd9f2da。荣耀/小米锁屏连续轨迹、电量、实际重新登录 Windows 后触发、真实双方轨迹联网同步仍需设备验收；电脑邮件登录与手动触发计划任务已验证。
 
 后续工程：原生后台网络同步与安全密钥持久化；原日记/照片增量分块迁移；多分辨率历史地图；正式版本发布。首版不会用模拟数据或推测算法冒充这些能力。
 
-本机准备状态（2026-12-04）：便携 Node 位于 `desktop/runtime/node.exe`（不提交 GitHub），项目与归档路径已配置到 `E:\Document\FILE_package\日记项目\日记数据\加密归档`。在 PowerShell 运行 `& '.\desktop\archive.cmd' login` 输入日记邮箱和验证码，然后运行 `& '.\desktop\archive.cmd' --once`。新克隆仓库没有这个便携运行时，需要安装 Node 22+ 或自行放置官方 Node 可执行文件。当前尚未替用户登录，也未安装 Windows 自动启动任务。
+本机准备状态（2026-12-04）：便携 Node 位于 `desktop/runtime/node.exe`（不提交 GitHub），项目与归档路径已配置到 `E:\Document\FILE_package\日记项目\日记数据\加密归档`。在 PowerShell 运行 `& '.\desktop\archive.cmd' login` 输入日记邮箱和验证码，然后运行 `& '.\desktop\archive.cmd' --once`。新克隆仓库没有这个便携运行时，需要安装 Node 22+ 或自行放置官方 Node 可执行文件。用户已在本机成功登录，真实归档命令返回 0 项（尚未创建加密快照/轨迹）。Windows 当前用户登录启动任务 TogetherDiaryEncryptedArchive 已安装并启动，状态 Running，每五分钟检查一次。
+
+
+## 本次交付
+
+- 网页：https://langwangluoji.github.io/together-diary/
+- Android beta 发布页：https://github.com/langwangluoji/together-diary/releases/tag/v0.2.0-beta.1
+- APK 本地文件：`E:\Document\Chatgpt new chat\2026-12-03\https-github-com-zhaoxuya520-reverse-skill\outputs\两人日记-0.2.0-beta.apk`（3,354,624 字节）。SHA256：`5e3e45f662fcb0ffd19f7e868485c595b60c8cef9d9ce128ca02d49710a23922`。
+- 源码：`E:\Document\FILE_package\日记项目`，main 已推送。
+- 本机归档：`E:\Document\FILE_package\日记项目\日记数据\加密归档`。
+- 首次备份已有日记：网页“归档”中填写恢复口令，点击“加密并上传我的日记快照”；电脑在下一次轮询时接收。每次快照只含本人记录。
+- 电脑邮件只有 Sign in 按钮时，归档登录支持右键复制原始链接后在本机隐藏输入框粘贴；不要先点击消耗链接。不需要修改邮件模板。
