@@ -4,7 +4,8 @@
 
 1. 在本地 NTFS 卷上创建本人独占写权限的目录，例如 `D:\DiaryArchive`。程序按“所有者 UUID / track 或 snapshot / 对象 UUID.json”保存信封。文件路径记录解密时所需的身份信息，请连同目录结构一起备份。
 2. 运行 `node desktop/cli.mjs configure`，输入托管 Supabase 项目 HTTPS 地址、公开 publishable 或 anon key，以及归档目录绝对路径。目录及其上级须为普通目录。每个 Windows 用户使用一份配置和一份登录会话。
-3. 运行 `node desktop/cli.mjs login`，输入已注册的邮箱及邮件验证码。项目若使用 magic link，可在隐藏输入提示处粘贴邮件链接跳转后仍含 `#access_token` 和 `refresh_token` 的完整地址。网站清除地址片段时，请由项目维护者在 Magic Link 邮件模板中加入 `{{ .Token }}`，以使用数字验证码。
+3. 运行 `node desktop/cli.mjs login`，输入已注册邮箱。邮件若只有 Sign in 按钮，右键按钮复制原始链接，粘贴到程序的隐藏输入框并按回车；不要先点击消耗链接。邮件有数字验证码也可直接填写。无需修改 Magic Link 模板。链接仅提交到当前项目的 Supabase 验证接口，不发送到其他网站。
+
 4. 运行 `node desktop/cli.mjs --once` 验证一次归档，或运行 `node desktop/cli.mjs watch` 每五分钟检查一次。归档进程独占当前 Windows 用户的配置。更换账号或归档根前先停止 watch。
 5. 如需在当前用户登录时启动，打开 PowerShell 并运行 `.\desktop\install-logon.ps1`。任务名为 `TogetherDiaryEncryptedArchive`。安装后保留项目和 Node 可执行文件的位置。可在 Windows 任务计划程序中停止、禁用或删除任务。卸载任务只移除启动安排。手动运行 watch 可查看逐次结果。
 

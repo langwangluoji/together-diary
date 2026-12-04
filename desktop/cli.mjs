@@ -1,3 +1,4 @@
+import {parseLoginInput} from './login.mjs'
 import { createHash } from 'node:crypto'
 import net from 'node:net'
 import { readFile } from 'node:fs/promises'
@@ -11,7 +12,7 @@ import { atomic, saveSession, loadSession, sessionActor } from './session.mjs'
 
 const help = `双人日记 · Windows 加密归档（Node.js 22 或更新版本）
   node desktop/cli.mjs configure   选择已存在的本地 NTFS 归档目录及 Supabase 项目
-  node desktop/cli.mjs login       使用已注册邮箱和邮件验证码登录
+  node desktop/cli.mjs login       使用已注册邮箱和邮件登录链接或验证码登录
   node desktop/cli.mjs --once      归档一次，成功后提交回执
   node desktop/cli.mjs watch       每 5 分钟检查一次，Ctrl+C 退出
   node desktop/cli.mjs --help      显示帮助
@@ -64,13 +65,15 @@ async function run() {
     if (command === 'login') {
       const email = await prompt('已注册的邮箱地址')
       await request(config,'/auth/v1/otp',{email,create_user:false})
-      const token = await prompt('邮件验证码，或邮件链接跳转后含 #access_token 的完整地址（隐藏输入）',true)
+      console.log('邮件若只有 Sign in：右键该按钮，复制链接地址。请勿先点击，已使用的链接会失效。')
+      const token = await prompt('粘贴 Sign in 原始链接或填写验证码（隐藏输入，粘贴后按回车）',true)
+      const input = parseLoginInput(config.url,email,token)
       let result
-      if (/^https?:\/\//i.test(token)) {
-        const fragment = new URLSearchParams(new URL(token).hash.slice(1))
-        result = {access_token:fragment.get('access_token'),refresh_token:fragment.get('refresh_token')}
-      } else {
-        result = await request(config,'/auth/v1/verify',{email,token,type:'email'})
+      try {
+        result = input.type==='session' ? input.session : await request(config,'/auth/v1/verify',input.body)
+      } catch(error) {
+        if(error.status===400||error.status===403||error.status===422)throw Error('登录链接已使用、过期或无效。请重新运行 login 并复制最新邮件的按钮链接。')
+        throw error
       }
       await saveSession(secret,config.url,result)
       console.log('登录成功，凭据已使用当前 Windows 用户的 DPAPI 加密。')
