@@ -2,7 +2,7 @@
 import { render, screen, cleanup } from "@testing-library/react";
 import { expect, it, vi, afterEach } from "vitest";
 import { MapBoundary } from "../src/features/tracks/MapBoundary";
-import { amapMarker, amapNavigation } from "../src/features/tracks/map-links";
+import { amapMarker, amapRoute, amapAppMarker } from "../src/features/tracks/map-links";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -34,10 +34,13 @@ it("labels original GPS coordinates explicitly and does not leak private account
   expect(() => amapMarker({ latitude: NaN, longitude: 121 })).toThrow();
 });
 
-it('opens Android AMap navigation using raw GPS without coordinate ambiguity',()=>{
- const url=new URL(amapNavigation({latitude:31.2,longitude:121.4}));
- expect(url.protocol).toBe('androidamap:');expect(url.hostname).toBe('navi');
- expect(url.searchParams.get('dev')).toBe('1');
- expect(url.searchParams.get('lat')).toBe('31.200000');
- expect(()=>amapNavigation({latitude:91,longitude:121})).toThrow();
+it('opens route planning instead of turn-by-turn navigation',()=>{
+ const url=new URL(amapRoute({latitude:31.2,longitude:121.4}));
+ expect(url.protocol).toBe('amapuri:');expect(url.hostname).toBe('route');expect(url.pathname).toBe('/plan/');
+ expect(url.searchParams.get('dev')).toBe('1');expect(url.searchParams.get('dlat')).toBe('31.200000');expect(url.searchParams.has('slat')).toBe(false);
+ expect(()=>amapRoute({latitude:91,longitude:121})).toThrow();
+});
+it('opens an app marker using original WGS84 coordinates without starting navigation',()=>{
+ const url=new URL(amapAppMarker({latitude:31.2,longitude:121.4}));
+ expect(url.protocol).toBe('androidamap:');expect(url.hostname).toBe('viewMap');expect(url.searchParams.get('dev')).toBe('1');expect(url.searchParams.get('lat')).toBe('31.200000');
 });

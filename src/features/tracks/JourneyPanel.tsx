@@ -1,3 +1,4 @@
+import { RouteSummary } from "./RouteSummary";
 import { useMemo, useState, useEffect } from "react";
 import {
   MapPin,
@@ -52,6 +53,7 @@ function MemoryPhoto({ media }: { media: Media }) {
 export function JourneyPanel({
   points,
   journeys,
+  summaryLabel,
   day,
   onFocus,
   onNavigate,
@@ -60,12 +62,14 @@ export function JourneyPanel({
 }: {
   points: StoredPoint[];
   journeys?: JourneyEvent[];
+  summaryLabel?: string;
   day: string;
   onFocus: (latitude: number, longitude: number) => void;
   onNavigate: (p: StoredPoint) => void;
   onArchive?: () => void;
   onWrite?: (day: string, placeId?: string) => void;
 }) {
+  const [showSummary, setShowSummary] = useState(false);
   const d = useDiary(),
     [tab, setTab] = useState<"journey" | "memories" | "places">("journey"),
     [limit, setLimit] = useState(40),
@@ -158,6 +162,8 @@ export function JourneyPanel({
   ];
   return (
     <aside className="journey-panel" aria-label="足迹行程与回忆">
+      {showSummary && <RouteSummary events={events.map(event => { const correction = corrections.find(r => r.owner_id === event.ownerId && r.payload.eventId === event.id); return correction ? {...event, mode: correction.payload.mode as TransportMode} : event; })} label={summaryLabel || day || "当前范围"} close={() => setShowSummary(false)} />}
+      <button className="secondary" onClick={() => setShowSummary(true)}>AI 路线总结</button>
       <div className="journey-heading">
         <div>
           <small>把走过的路，留成回忆</small>
@@ -266,7 +272,7 @@ export function JourneyPanel({
                           }
                         >
                           <Navigation size={13} />
-                          导航
+                          查看路线
                         </button>
                         {event.kind === "move" && event.ownerId === d.uid && (
                           <label>

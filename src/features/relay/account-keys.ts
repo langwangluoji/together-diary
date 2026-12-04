@@ -51,7 +51,7 @@ export async function withKeys<T>(
     }
   }
   throw new DOMException(
-    "旧版加密档需要原口令，请在高级恢复中输入一次",
+    "暂时无法解密，请确认账号并联网重试",
     "OperationError",
   );
 }

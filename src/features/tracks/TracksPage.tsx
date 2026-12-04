@@ -1,3 +1,4 @@
+import { cleanupLegacyTracks } from "./legacy-cleanup";
 import "./footprints.css";
 import { JourneyPanel } from "./JourneyPanel";
 import { periodPoints } from "./footprint-records";
@@ -8,7 +9,7 @@ import { localDay } from "./model";
 import { playbackPoints } from "./journey";
 import { MapBoundary, MapLoading } from "./MapBoundary";
 import { requestPosition, locationError } from "./location-request";
-import { amapMarker, amapNavigation } from "./map-links";
+import { amapMarker, amapRoute, amapAppMarker } from "./map-links";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   MapPin,
@@ -68,6 +69,7 @@ export function TracksPage({
     [mode, setMode] = useState<"daily" | "trip">("daily"),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
+    [mapTarget, setMapTarget] = useState<StoredPoint | null>(null),
     [locating, setLocating] = useState(false),
     [locationStatus, setLocationStatus] = useState(""),
     [couple, setCouple] = useState<CoupleState | null>(null),
@@ -373,14 +375,14 @@ export function TracksPage({
         await refresh();
         setSyncStatus(
           legacyCount
-            ? `已同步 · ${legacyCount} 份旧档待恢复`
+            ? `已同步 · ${legacyCount} 份轨迹暂未解密`
             : positionFailed
               ? "轨迹已同步 · 位置更新待重试"
               : "已同步到账号",
         );
         if (legacyCount)
           setMessage(
-            "旧版加密轨迹需要在高级设置中输入一次原口令恢复。新记录已自动同步。",
+            "部分轨迹暂未解密，请联网后重试。新记录已自动同步；解密失败不代表记录属于旧版。",
           );
       }
     } catch (e) {
@@ -595,9 +597,10 @@ export function TracksPage({
     }
   }
   function externalMap(point: StoredPoint, navigate = false) {
+    setMapTarget(point);
     const appNavigation =
-      navigate && (isNative || /Android/i.test(navigator.userAgent));
-    const url = appNavigation ? amapNavigation(point) : amapMarker(point);
+      isNative || /Android/i.test(navigator.userAgent);
+    const url = appNavigation ? (navigate ? amapRoute(point) : amapAppMarker(point)) : amapMarker(point);
     if (isNative)
       void nativeRecorder
         .openMap({ url })
@@ -606,6 +609,18 @@ export function TracksPage({
         );
     else if (appNavigation) window.location.href = url;
     else window.open(url, "_blank", "noopener,noreferrer");
+  }
+  async function cleanupOldTracks() {
+    if (!d.user || busy) return;
+    if (syncing.current) { setMessage("正在同步，请稍后清理旧版轨迹。"); return; }
+    syncing.current = true; setBusy(true);
+    try {
+      const result = await cleanupLegacyTracks(d.ns, d.uid);
+      if (!active()) return;
+      await refresh();
+      setMessage(`已清理 ${result.removed} 份旧版口令轨迹；${result.unknown} 份来源未确认的记录已保留。${result.localPreserved ? "本机缓存保留，以保护可能重叠的新版点位。" : `已清理本机 ${result.localRemoved} 个旧点位。`}电脑归档备份保留。`);
+    } catch (error) { if (active()) setMessage(error instanceof Error ? error.message : "清理失败，请稍后重试"); }
+    finally { syncing.current = false; if (active()) setBusy(false); }
   }
   function shiftDay(offset: number) {
     const date = new Date((day || today()) + "T12:00:00");
@@ -950,31 +965,33 @@ export function TracksPage({
                 }
               >
                 <Navigation size={16} />
-                打开高德 APP 导航到对方
+                高德规划到对方的路线
               </button>
               <button
                 className="text-button"
                 disabled={!ownLatest}
                 onClick={() => ownLatest && externalMap(ownLatest)}
               >
-                高德查看我的位置
+                高德 APP 查看我的位置
               </button>
               {partnerLatest && (
                 <button
                   className="text-button"
                   onClick={() => externalMap(partnerLatest)}
                 >
-                  高德网页查看对方位置
+                  高德 APP 查看对方位置
                 </button>
               )}
             </div>
+            <button className="text-button" disabled={!mapTarget && !partnerLatest && !ownLatest} onClick={() => { const p = mapTarget || partnerLatest || ownLatest; if (p) window.open(amapMarker(p), "_blank", "noopener,noreferrer"); }}>无法打开高德？查看网页版点位</button>
             <p>
-              导航目的地为最后共享位置。未唤起高德时可用网页入口；微信内请用系统浏览器打开。
+              路线终点为最后共享位置，打开后先查看路线。手机需安装高德；微信内请用系统浏览器打开。
             </p>
           </div>
         </div>
         <JourneyPanel
           journeys={journeys}
+          summaryLabel={period === "all" ? "全部记录" : day.slice(0, period === "day" ? 10 : period === "month" ? 7 : 4)}
           points={selected}
           day={day}
           onFocus={focusPlace}
@@ -1092,6 +1109,8 @@ export function TracksPage({
         </div>
         <details className="track-advanced">
           <summary>记录偏好与导出</summary>
+          <button className="secondary" disabled={!d.user || busy} onClick={() => void cleanupOldTracks()}>清理本人旧版口令轨迹</button>
+          <p className="muted">仅清理旧密钥验证成功的本人轨迹，保留新版、伴侣和无法确认来源的记录。无需输入口令；其他设备缓存与电脑备份保留。</p>
           <label>
             记录模式
             <select

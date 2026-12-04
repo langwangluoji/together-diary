@@ -17,18 +17,12 @@ export function amapMarker(point: { latitude: number; longitude: number }) {
   return `https://uri.amap.com/marker?${params}`;
 }
 
-/** AMap Android navigation consumes raw GPS with dev=1. */
-export function amapNavigation(point: { latitude: number; longitude: number }) {
-  amapMarker(point); // same finite/range validation
-  return (
-    "androidamap://navi?" +
-    new URLSearchParams({
-      sourceApplication: "两人日记",
-      poiname: "伴侣最后共享的位置",
-      lat: point.latitude.toFixed(6),
-      lon: point.longitude.toFixed(6),
-      dev: "1",
-      style: "0",
-    })
-  );
+/** Route preview leaves the decision to start navigation to the user. */
+export function amapRoute(point: { latitude: number; longitude: number }) {
+  amapMarker(point);
+  return 'amapuri://route/plan/?' + new URLSearchParams({sourceApplication:'两人日记',dlat:point.latitude.toFixed(6),dlon:point.longitude.toFixed(6),dname:'选中的位置',dev:'1',t:'0'});
+}
+export function amapAppMarker(point: { latitude: number; longitude: number }) {
+  amapMarker(point);
+  return 'androidamap://viewMap?' + new URLSearchParams({sourceApplication:'两人日记',lat:point.latitude.toFixed(6),lon:point.longitude.toFixed(6),poiname:'选中的位置',dev:'1'});
 }
