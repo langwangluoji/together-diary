@@ -11,3 +11,5 @@ AI 总结默认为当前账号全部可读取、已同步的日记，包括伴�
 依据：https://lbs.amap.com/api/amap-mobile/guide/android/navigation/ 。
 
 验证：134 项测试通过，TypeScript 与生产构建通过；浏览器实际检查清单、日程、足迹界面的入口精简。AI 策略测试涵盖确认、超过 30 篇、伴侣共享、分段完整性、超额拒绝与媒体排除。导航参数测试涵盖 GPS 标记及无效坐标拒绝。
+
+发布：应用提交 a56cc30fd940efc5ad25f71a4f61dd54000d3780；Pages 47279044474、Android 47279044443 均成功。Supabase diary-summary v5 ACTIVE，匿名/无效令牌返回 401，外部来源 403。线上 JS 已核对包含全部总结、自动共享和导航文案。APK 0.3.4-beta / versionCode 16，固定签名核验通过，SHA-256 c4770bed07dea6891f112901d440438acb233c9bf79cd5ab0e8f9ca68182e622。下载：https://github.com/langwangluoji/together-diary/releases/tag/v0.3.4-beta.1 。本地：日记数据/安装包/两人日记-0.3.4-beta.apk。
