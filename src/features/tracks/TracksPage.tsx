@@ -47,7 +47,7 @@ import {
 import { loadCouple, shareCouple, publishPosition, checkIn } from "./couple";
 import type { CoupleState } from "./couple";
 import { latestPoint, coupleDistance, positionTime } from "./presence";
-const TrackMap = lazy(() => import("./TrackMap"));
+const TrackMap = lazy(() => import("./ConfiguredMap"));
 export function TracksPage() {
   const d = useDiary(),
     [points, setPoints] = useState<StoredPoint[]>([]),

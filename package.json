@@ -10,6 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@amap/amap-jsapi-loader": "^1.0.1",
     "@capacitor/android": "^7.6.11",
     "@capacitor/core": "^7.6.11",
     "@supabase/supabase-js": "^2.86.0",
@@ -22,6 +23,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@amap/amap-jsapi-types": "^0.0.15",
     "@capacitor/cli": "^7.6.11",
     "@electric-sql/pglite": "^0.6.1",
     "@testing-library/react": "^16.3.3",

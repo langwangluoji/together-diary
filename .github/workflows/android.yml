@@ -36,6 +36,8 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+          VITE_AMAP_KEY: ${{ vars.VITE_AMAP_KEY }}
+          VITE_AMAP_SERVICE_HOST: ${{ vars.VITE_AMAP_SERVICE_HOST }}
       - name: Restore stable release signing key
         env:
           SIGNING_DATA: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
