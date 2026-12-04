@@ -1,7 +1,6 @@
 import { MapBoundary, MapLoading } from "./MapBoundary";
 import { requestPosition, locationError } from './location-request';
-import { amapMarker } from "./map-links";
-import { restoreTrackArchive } from "./restore";
+import { amapMarker, amapNavigation } from "./map-links";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import {
   MapPin,
@@ -33,7 +32,6 @@ import { selectPoints, trackDistance, validatePoint } from "./model";
 import type { StoredPoint, TrackPoint } from "./model";
 import {
   prepareRelay,
-  uploadRelay,
   putRelay,
   listRelay,
   readRelay,
@@ -43,7 +41,6 @@ import {
   accountKeys,
   ownKey,
   withKeys,
-  rememberLegacy,
 } from "../relay/account-keys";
 import { loadCouple, shareCouple, publishPosition, checkIn } from "./couple";
 import type { CoupleState } from "./couple";
@@ -62,7 +59,6 @@ export function TracksPage() {
     [busy, setBusy] = useState(false),
     [locating, setLocating] = useState(false),
     [locationStatus, setLocationStatus] = useState(''),
-    [key, setKey] = useState(""),
     [couple, setCouple] = useState<CoupleState | null>(null),
     [view, setView] = useState<"now" | "history">("now"),
     [syncStatus, setSyncStatus] = useState("等待联网同步"),
@@ -429,26 +425,6 @@ export function TracksPage() {
         0,
       ) / 1000,
     pending = points.filter((p) => p.ownerId === d.uid && p.pending).length;
-  async function importFile(file: File) {
-    try {
-      if (file.size > 20 * 1024 * 1024)
-        throw new Error("单个轨迹文件请小于 20 MB");
-      const data = JSON.parse(await file.text());
-      if (
-        data.format !== "together-tracks" ||
-        data.version !== 1 ||
-        !Array.isArray(data.points)
-      )
-        throw new Error("请选择两人日记轨迹 JSON");
-      const safe = data.points.map(validatePoint);
-      if (!active()) return;
-      await putPoints(d.ns, d.uid, safe, true);
-      await refresh();
-      setMessage("轨迹已导入本人本地空间");
-    } catch (e) {
-      if (active()) setMessage(e instanceof Error ? e.message : String(e));
-    }
-  }
   const ownLatest = latestPoint([
     ...points.filter((p) => p.ownerId === d.uid),
     ...(couple?.own_point
@@ -522,14 +498,16 @@ export function TracksPage() {
       if (active()) setBusy(false);
     }
   }
-  function externalMap(point: StoredPoint) {
-    const url = amapMarker(point);
+  function externalMap(point: StoredPoint, navigate = false) {
+    const appNavigation = navigate && (isNative || /Android/i.test(navigator.userAgent));
+    const url = appNavigation ? amapNavigation(point) : amapMarker(point);
     if (isNative)
       void nativeRecorder
         .openMap({ url })
         .catch(() =>
           setMessage("请安装或更新高德地图，也可用系统浏览器打开网站后重试。"),
         );
+    else if (appNavigation) window.location.href = url;
     else window.open(url, "_blank", "noopener,noreferrer");
   }
   function shiftDay(offset: number) {
@@ -742,6 +720,7 @@ export function TracksPage() {
         {!partnerLatest && <p>{couple?.partner ? '对方尚无可显示的位置，请对方打开足迹并允许定位；共享开启后自动同步。' : '绑定伴侣后，可以在这里看到双方共享的位置。'}</p>}
       </div>
       <div className="track-external">
+        {partnerLatest && <button className="text-button" onClick={()=>externalMap(partnerLatest)}>高德网页查看对方位置</button>}
         <div className="track-actions">
           <button
             className="secondary"
@@ -753,13 +732,13 @@ export function TracksPage() {
           <button
             className="secondary"
             disabled={!partnerLatest}
-            onClick={() => partnerLatest && externalMap(partnerLatest)}
+            onClick={() => partnerLatest && externalMap(partnerLatest, true)}
           >
-            去高德找对方
+            打开高德 APP 导航到对方
           </button>
         </div>
         <p>
-          点击会将所选坐标交给高德。打开地点页后可标记位置或点“去这里”导航；目的地是上方显示的最后一次位置。微信内无法唤起时，请用系统浏览器打开。
+          点击会将目的地坐标交给高德，导航目标为对方最后共享的位置。手机需安装高德；微信内请用系统浏览器打开。未唤起时可使用网页入口。
         </p>
       </div>
       {view === "history" && (
@@ -933,7 +912,7 @@ export function TracksPage() {
         </section>
       </div>
       <details className="track-advanced">
-        <summary>记录偏好、导出与旧版恢复</summary>
+        <summary>记录偏好与导出</summary>
         <label>
           记录模式
           <select
@@ -967,126 +946,8 @@ export function TracksPage() {
             <Download size={16} />
             导出我的轨迹
           </button>
-          <label>
-            导入轨迹
-            <input
-              type="file"
-              accept="application/json,.json"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void importFile(f);
-                e.target.value = "";
-              }}
-            />
-          </label>
         </div>
-        <p className="muted">
-          导出的轨迹是明文文件，请私下保存。旧版恢复使用原口令，新版恢复留空即可。
-        </p>
-        <label>
-          旧版恢复口令（可选）
-          <input
-            type="password"
-            autoComplete="off"
-            value={key}
-            onChange={(e) => setKey(e.target.value)}
-          />
-        </label>
-        <button
-          className="secondary"
-          disabled={busy || !key || !d.user}
-          onClick={() =>
-            void action(async () => {
-              let count = 0;
-              const items = await listRelay("track");
-              const known = new Set(items.map((i) => i.id));
-              const managed = await ownKey(d.uid, "track");
-              for (const item of items) {
-                if (item.owner_id !== d.uid) continue;
-                try {
-                  const payload = await readRelay<{ points: unknown[] }>(
-                    item,
-                    key,
-                  );
-                  if (!active()) return;
-                  await putPoints(d.ns, d.uid, payload.points, false);
-                  await markReceived(d.ns, d.uid, item.id, item.sha256);
-                  // Rewrap legacy routes so recipients never receive the old human password.
-                  const bytes = new Uint8Array(
-                    await crypto.subtle.digest(
-                      "SHA-256",
-                      new TextEncoder().encode(
-                        "together-track-migration/" + item.id,
-                      ),
-                    ),
-                  ).slice(0, 16);
-                  bytes[6] = (bytes[6] & 15) | 80;
-                  bytes[8] = (bytes[8] & 63) | 128;
-                  const hex = Array.from(bytes, (b) =>
-                    b.toString(16).padStart(2, "0"),
-                  ).join("");
-                  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
-                  if (!known.has(id)) {
-                    if (!active()) return;
-                    await uploadRelay(
-                      d.uid,
-                      "track",
-                      {
-                        format: "together-tracks",
-                        version: 1,
-                        points: payload.points.map(validatePoint),
-                      },
-                      managed,
-                      id,
-                    );
-                    known.add(id);
-                  }
-                  count++;
-                } catch (e) {
-                  if (e instanceof DOMException && e.name === "OperationError")
-                    continue;
-                  throw e;
-                }
-              }
-              if (!count) throw new Error("原口令不匹配或没有旧版云端轨迹");
-              await rememberLegacy(d.uid, "track", key);
-              setKey("");
-              await refresh();
-            }, "旧版轨迹已恢复，原口令已由账号托管，自己的其他设备可自动读取，伴侣读取重新加密的轨迹")
-          }
-        >
-          读取旧版云端轨迹
-        </button>
-        <label>
-          恢复电脑中的加密足迹
-          <input
-            aria-label="恢复加密足迹"
-            type="file"
-            accept="application/json,.json"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (!f) return;
-              void action(
-                async () => {
-                  if (f.size > 16777216) throw new Error("归档超过 16 MiB");
-                  const raw = await f.text();
-                  const restored = await withKeys(
-                    key ? [key] : await accountKeys(d.uid, "track", d.uid),
-                    (secret) => restoreTrackArchive(f.name, raw, d.uid, secret),
-                  );
-                  if (!active()) return;
-                  await putPoints(d.ns, d.uid, restored, false);
-                  await refresh();
-                  if (key)
-                    await rememberLegacy(d.uid, "track", key).catch(() => {});
-                },
-                "已恢复电脑轨迹到本机",
-                false,
-              );
-            }}
-          />
-        </label>
+        <p className="muted">足迹按登录账号自动同步。电脑归档请在“归档”页面管理，无需导入旧版轨迹或输入恢复口令。</p>
       </details>
       {message && (
         <p className="track-message" role="status">

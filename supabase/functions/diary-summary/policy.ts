@@ -1,7 +1,8 @@
-export function validateSummaryRequest(body: unknown): string[] {
-  const b = body as { ids?: unknown; acknowledged?: unknown };
+export function validateSummaryRequest(body: unknown): string[] | null {
+  const b = body as { ids?: unknown; acknowledged?: unknown; scope?: unknown };
   if (!b || b.acknowledged !== true)
     throw new Error("请先确认将选中日记发送给 DeepSeek");
+  if (b.scope === "all") return null;
   if (
     !Array.isArray(b.ids) ||
     b.ids.length < 1 ||
@@ -76,4 +77,29 @@ export async function readLimitedBody(request: Request, limit = 8000) {
     offset += chunk.length;
   }
   return new TextDecoder().decode(data);
+}
+
+// Call only with rows obtained using the authenticated user's RLS-scoped client.
+export function buildAllDiaryChunks(rows: Entry[], uid: string): string[] {
+  if (!rows.length) throw new Error("部分日记尚未同步，暂无可总结内容");
+  const input = rows
+    .map((r) => {
+      if (r.kind !== "diary" || r.deleted_at !== null)
+        throw new Error("部分日记不可读取");
+      return JSON.stringify({
+        author: r.owner_id === uid ? "我" : "伴侣",
+        date: r.payload.date || "",
+        title: r.payload.title || "",
+        content: r.payload.content || "",
+      });
+    })
+    .join("\n");
+  if (input.length > 120000)
+    throw new Error(
+      "全部日记超过本次 120000 字符处理容量，尚未发送任何内容，请联系维护者扩容",
+    );
+  const chunks: string[] = [];
+  for (let i = 0; i < input.length; i += 24000)
+    chunks.push(input.slice(i, i + 24000));
+  return chunks;
 }

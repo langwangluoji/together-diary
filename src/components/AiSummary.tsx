@@ -88,8 +88,9 @@ export function AiSettings() {
         <p>登录并验证邮箱后，可配置自己的 Key。</p>
       )}
       <p className="muted">
-        在日记页点击“AI 总结”选择内容。照片和伴侣的日记不会发送给
-        DeepSeek。每日最多 10 次；实际发起的失败请求也计入限额。
+        在日记页点击“AI
+        总结”整理全部已同步日记，包括伴侣共享的日记；照片不会发送。长内容会分段调用
+        DeepSeek，按实际用量计费。每日最多 10 次总结；失败请求也计入限额。
       </p>
     </section>
   );
@@ -100,14 +101,12 @@ export function AiSummary({ close }: { close: () => void }) {
     .filter(
       (r) =>
         r.kind === "diary" &&
-        r.owner_id === d.uid &&
         !r.deleted_at &&
         !r.pending &&
         r.conflict === undefined,
     )
     .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const [ids, setIds] = useState<string[]>([]),
-    [agree, setAgree] = useState(false),
+  const [agree, setAgree] = useState(false),
     [busy, setBusy] = useState(false),
     [summary, setSummary] = useState(""),
     [error, setError] = useState("");
@@ -118,7 +117,7 @@ export function AiSummary({ close }: { close: () => void }) {
     setSummary("");
     try {
       const result = await cloud.functions.invoke("diary-summary", {
-        body: { ids, acknowledged: agree },
+        body: { scope: "all", acknowledged: agree },
       });
       if (result.error) {
         const context = (result.error as { context?: Response }).context;
@@ -154,30 +153,20 @@ export function AiSummary({ close }: { close: () => void }) {
             关闭
           </button>
         </div>
-        <p>选择 1–30 篇本人已同步的日记。未同步的内容请先保存并同步。</p>
-        <div className="ai-selection">
-          {rows.map((r) => (
-            <label className="checkbox" key={r.id}>
-              <input
-                type="checkbox"
-                disabled={busy}
-                checked={ids.includes(r.id)}
-                onChange={(e) => {
-                  setSummary("");
-                  setAgree(false);
-                  setIds(
-                    e.target.checked
-                      ? [...ids, r.id]
-                      : ids.filter((id) => id !== r.id),
-                  );
-                }}
-              />
-              <span>
-                {r.payload.date} · {r.payload.title}
-              </span>
-            </label>
-          ))}
-        </div>
+        <p>
+          自动总结全部已同步、当前账号可读取的日记，包括伴侣共享内容。当前设备可见{" "}
+          {rows.length} 篇。
+        </p>
+        <p className="muted">
+          长内容会分段整理后汇总，可能需要一至两分钟。单次处理上限为 120000
+          字符，超出会明确提示，不截取部分日记冒充全部。
+        </p>
+        {d.records.some(
+          (r) =>
+            r.kind === "diary" &&
+            !r.deleted_at &&
+            (r.pending || r.conflict !== undefined),
+        ) && <p role="status">请等待日记同步完成，并处理同步冲突后再总结。</p>}
         {!rows.length && <p className="muted">暂无可总结的已同步日记。</p>}
         <label className="checkbox">
           <input
@@ -186,15 +175,25 @@ export function AiSummary({ close }: { close: () => void }) {
             disabled={busy}
             onChange={(e) => setAgree(e.target.checked)}
           />
-          我同意将选中日记的日期、标题和正文发送给 DeepSeek，并使用自己的 API
-          额度。
+          我同意将全部可读取日记（含伴侣共享日记）的作者标记、日期、标题和正文发送给
+          DeepSeek，并使用自己的 API 额度。
         </label>
         <button
           className="primary"
-          disabled={busy || !agree || ids.length < 1 || ids.length > 30}
+          disabled={
+            busy ||
+            !agree ||
+            rows.length < 1 ||
+            d.records.some(
+              (r) =>
+                r.kind === "diary" &&
+                !r.deleted_at &&
+                (r.pending || r.conflict !== undefined),
+            )
+          }
           onClick={() => void generate()}
         >
-          {busy ? "正在整理，通常需要几十秒…" : `总结 ${ids.length} 篇日记`}
+          {busy ? "正在整理，通常需要几十秒…" : "总结全部日记"}
         </button>
         {error && (
           <p role="alert" className="danger">
@@ -224,14 +223,14 @@ export function AiSummary({ close }: { close: () => void }) {
                       content: summary,
                       tags: "AI 总结",
                     },
-                    "private",
+                    d.space ? "couple" : "private",
                   )
                   .then(close)
                   .catch((e) => setError(String(e)))
                   .finally(() => setBusy(false));
               }}
             >
-              另存为私有日记
+              保存为共享日记
             </button>
           </>
         )}

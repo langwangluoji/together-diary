@@ -8,6 +8,7 @@ import {
   cleanup,
   waitFor,
 } from "@testing-library/react";
+import { cloud } from "../src/lib/cloud";
 import { AiSummary } from "../src/components/AiSummary";
 vi.mock("../src/lib/store", () => ({
   useDiary: () => ({
@@ -15,7 +16,7 @@ vi.mock("../src/lib/store", () => ({
     records: [1, 2].map((n) => ({
       id: String(n),
       kind: "diary",
-      owner_id: "me",
+      owner_id: n === 1 ? "me" : "partner",
       pending: false,
       deleted_at: null,
       payload: { title: "日记" + n, date: "2026-12-03" },
@@ -31,18 +32,14 @@ vi.mock("../src/lib/cloud", () => ({
   },
   call: vi.fn(),
 }));
-it("new selection and completed submission both reset AI disclosure consent", async () => {
-  render(<AiSummary close={() => {}} />);
-  const boxes = screen.getAllByRole("checkbox");
-  fireEvent.click(boxes[0]);
-  fireEvent.click(boxes[2]);
-  expect((boxes[2] as HTMLInputElement).checked).toBe(true);
-  fireEvent.click(boxes[1]);
-  expect((boxes[2] as HTMLInputElement).checked).toBe(false);
-  fireEvent.click(boxes[2]);
-  fireEvent.click(screen.getByRole("button", { name: "总结 2 篇日记" }));
-  await waitFor(() =>
-    expect((boxes[2] as HTMLInputElement).checked).toBe(false),
-  );
-  cleanup();
+it("summarizes all readable diaries only after disclosure consent and resets it", async () => {
+ render(<AiSummary close={()=>{}}/>);
+ const consent=screen.getByRole('checkbox');
+ const button=screen.getByRole('button',{name:'总结全部日记'});
+ expect((button as HTMLButtonElement).disabled).toBe(true);
+ expect(screen.getByText(/当前设备可见 2 篇/)).toBeTruthy();
+ fireEvent.click(consent);fireEvent.click(button);
+ await waitFor(()=>expect(cloud!.functions.invoke).toHaveBeenCalledWith('diary-summary',{body:{scope:'all',acknowledged:true}}));
+ await waitFor(()=>expect((consent as HTMLInputElement).checked).toBe(false));
+ expect(screen.getByText('保存为共享日记')).toBeTruthy();cleanup();
 });

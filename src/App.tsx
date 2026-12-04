@@ -6,7 +6,6 @@ import { FolderBackup } from './components/FolderBackup';
 import { isAuthReturn } from './lib/cloud';
 import { useAutosave } from './lib/use-autosave';
 import { weekDays, markdownExport } from "./lib/views";
-import { FocusTimer } from "./components/FocusTimer";
 import { useEffect, useRef, useState } from "react";
 import { DiaryFields } from "./components/DiaryFields";
 import { diaryToSave, editableDiary, hasDiaryContent } from "./lib/diary-writing";
@@ -684,7 +683,6 @@ export default function App() {
                       "todo",
                       "habit",
                       "checkin",
-                      "coupon",
                     ] as Kind[]
                   ).map((k) => (
                     <button
@@ -747,7 +745,7 @@ export default function App() {
                   disabled={!d.user}
                   onClick={() => setAiOpen(true)}
                 >
-                  AI 总结（本人日记）
+                  AI 总结（全部日记）
                 </button>
               )}
               <div className="toolbar">
@@ -811,7 +809,6 @@ export default function App() {
                       />
                     </label>
                   )}
-                  <FocusTimer />
                 </>
               )}
               {page === "schedule" && view === "month" && (

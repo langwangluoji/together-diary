@@ -3,6 +3,7 @@ import {
   validateSummaryRequest,
   readLimitedBody,
   buildDiaryInput,
+  buildAllDiaryChunks,
 } from "../supabase/functions/diary-summary/policy";
 it("requires explicit transfer acknowledgement", () =>
   expect(() =>
@@ -63,4 +64,15 @@ it("limits streamed request bodies even without a Content-Length header", async 
     body: "x".repeat(8001),
   });
   await expect(readLimitedBody(request, 8000)).rejects.toThrow("请求过大");
+});
+
+it('all mode requires consent and preserves every readable diary across chunks',()=>{
+ expect(()=>validateSummaryRequest({scope:'all'})).toThrow();
+ expect(validateSummaryRequest({scope:'all',acknowledged:true})).toBeNull();
+ const rows=Array.from({length:40},(_,i)=>({id:String(i),owner_id:i%2?'partner':'me',kind:'diary',deleted_at:null,payload:{title:'记录'+i,content:'字'.repeat(800)}}));
+ const parts=buildAllDiaryChunks(rows,'me');
+ expect(parts.length).toBeGreaterThan(1);
+ expect(parts.join('')).toContain('记录39');
+ expect(parts.join('')).toContain('伴侣');
+ expect(()=>buildAllDiaryChunks([{...rows[0],payload:{content:'字'.repeat(120001)}}],'me')).toThrow('尚未发送');
 });

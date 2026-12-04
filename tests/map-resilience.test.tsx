@@ -2,7 +2,7 @@
 import { render, screen, cleanup } from "@testing-library/react";
 import { expect, it, vi, afterEach } from "vitest";
 import { MapBoundary } from "../src/features/tracks/MapBoundary";
-import { amapMarker } from "../src/features/tracks/map-links";
+import { amapMarker, amapNavigation } from "../src/features/tracks/map-links";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -32,4 +32,12 @@ it("labels original GPS coordinates explicitly and does not leak private account
   expect(url.searchParams.get("coordinate")).toBe("wgs84");
   expect(url.searchParams.get("callnative")).toBe("1");
   expect(() => amapMarker({ latitude: NaN, longitude: 121 })).toThrow();
+});
+
+it('opens Android AMap navigation using raw GPS without coordinate ambiguity',()=>{
+ const url=new URL(amapNavigation({latitude:31.2,longitude:121.4}));
+ expect(url.protocol).toBe('androidamap:');expect(url.hostname).toBe('navi');
+ expect(url.searchParams.get('dev')).toBe('1');
+ expect(url.searchParams.get('lat')).toBe('31.200000');
+ expect(()=>amapNavigation({latitude:91,longitude:121})).toThrow();
 });

@@ -118,6 +118,18 @@ public class TogetherLocation extends Plugin {
     @PluginMethod public void openMap(PluginCall call) {
         try {
             android.net.Uri uri=android.net.Uri.parse(call.getString("url",""));
+            if ("androidamap".equals(uri.getScheme()) && "navi".equals(uri.getHost())) {
+                double lat=Double.parseDouble(uri.getQueryParameter("lat")), lon=Double.parseDouble(uri.getQueryParameter("lon"));
+                if(!Double.isFinite(lat)||!Double.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180||!"1".equals(uri.getQueryParameter("dev"))) throw new IllegalArgumentException("导航坐标无效");
+                try {getActivity().startActivity(new Intent(Intent.ACTION_VIEW,uri).setPackage("com.autonavi.minimap"));}
+                catch(android.content.ActivityNotFoundException unavailable) {
+                    android.net.Uri fallback=new android.net.Uri.Builder().scheme("https").authority("uri.amap.com").path("/marker")
+                        .appendQueryParameter("position",lon+","+lat).appendQueryParameter("coordinate","wgs84")
+                        .appendQueryParameter("name","伴侣最后共享的位置").appendQueryParameter("callnative","1").build();
+                    getActivity().startActivity(new Intent(Intent.ACTION_VIEW,fallback));
+                }
+                call.resolve();return;
+            }
             if(!"https".equals(uri.getScheme())||!"uri.amap.com".equals(uri.getHost())||!("/marker".equals(uri.getPath())||"/navigation".equals(uri.getPath())))throw new IllegalArgumentException("地图地址无效");
             getActivity().startActivity(new Intent(Intent.ACTION_VIEW,uri));call.resolve();
         }catch(Exception e){call.reject("无法打开外部地图，请确认已安装浏览器或高德地图");}

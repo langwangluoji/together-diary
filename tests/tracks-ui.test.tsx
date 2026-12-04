@@ -9,7 +9,6 @@ import {
 import { afterEach, expect, it, vi } from "vitest";
 import { loadCouple, publishPosition } from "../src/features/tracks/couple";
 import { listPoints, forgetPartner } from "../src/features/tracks/db";
-import { withKeys, rememberLegacy } from "../src/features/relay/account-keys";
 import { TracksPage } from "../src/features/tracks/TracksPage";
 const state = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue(undefined),
@@ -117,28 +116,11 @@ it("starts automatic account sync without requesting location or sharing", async
   ).toBeTruthy();
 });
 
-it("restores local archive with a supplied key even when the network is unavailable", async () => {
-  vi.mocked(withKeys).mockImplementation(async (keys, read) => read(keys[0]));
-  vi.mocked(rememberLegacy).mockRejectedValue(new Error("offline"));
-  vi.mocked(loadCouple).mockRejectedValue(new Error("offline"));
-  render(<TracksPage />);
-  fireEvent.change(screen.getByLabelText("旧版恢复口令（可选）"), {
-    target: { value: "old recovery password" },
-  });
-  fireEvent.change(screen.getByLabelText("恢复加密足迹"), {
-    target: {
-      files: [
-        {
-          name: "11111111-1111-4111-8111-111111111111.json",
-          size: 2,
-          text: async () => "{}",
-        },
-      ],
-    },
-  });
-  await waitFor(() =>
-    expect(screen.getByText(/已恢复电脑轨迹到本机/)).toBeTruthy(),
-  );
+it("uses account sync without legacy import controls", () => {
+ render(<TracksPage/>);
+ expect(screen.queryByLabelText("旧版恢复口令（可选）")).toBeNull();
+ expect(screen.queryByLabelText("导入轨迹")).toBeNull();
+ expect(screen.getByText("记录偏好与导出")).toBeTruthy();
 });
 it("keeps an authorized partner's local history after all relay objects were collected", async () => {
   let rows: any[] = [
