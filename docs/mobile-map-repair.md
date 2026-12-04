@@ -11,3 +11,9 @@
 离线地图：本版不包含离线地图包。OSM 公共瓦片服务禁止批量预下载，政策见 https://operations.osmfoundation.org/policies/tiles/ 。高德原生 Android SDK 有城市离线下载能力，但需单独的 Android Key 与原生集成，不能将现有 JS Key 当成离线地图授权。离线底图无法代替双方联网同步。
 
 源码位置：E:\Document\FILE_package\日记项目。更新 APP 应覆盖安装，保留设备数据。
+
+## 发布记录
+
+应用提交：474e27435dc10577b60499ba772015ebbd7a4e0e。GitHub Pages 运行 47275315908 成功；Android 构建及 Android 35 模拟器测试运行 47275315931 成功。APK 0.3.2-beta，versionCode 14，包名 app.together.diary；签名与上一版一致。安装包 SHA-256：a5bff6f2cff66458c9d6e493dc3bfd57f3842814abc072cc800bbfa5c7657614。
+
+发布下载：https://github.com/langwangluoji/together-diary/releases/tag/v0.3.2-beta.1 。本地安装包：日记数据/安装包/两人日记-0.3.2-beta.apk。
