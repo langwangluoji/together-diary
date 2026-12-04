@@ -471,6 +471,11 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
     if ((await db.getRecords(ns)).some((r) => r.pending))
       throw new Error("还有未同步内容，请先同步或导出备份");
     if (busy.current.has(ns)) throw new Error("正在同步，请稍后再退出");
+    const { isNative } = await import("../features/tracks/native");
+    if(isNative && user) {
+      const { revokeLatestUpload }=await import("../features/tracks/native-upload");
+      await revokeLatestUpload(user.id);
+    }
     if (clear) {
       await db.clearNamespace(ns);
       for (const key of Object.keys(localStorage))

@@ -39,7 +39,7 @@ final class TrackQueue extends SQLiteOpenHelper {
         throw new IllegalStateException("Unsupported track schema upgrade");
     }
 
-    private static synchronized SecretKey key() throws Exception {
+    static synchronized SecretKey key() throws Exception {
         KeyStore store = KeyStore.getInstance("AndroidKeyStore");
         store.load(null);
         SecretKey existing = (SecretKey) store.getKey(ALIAS, null);

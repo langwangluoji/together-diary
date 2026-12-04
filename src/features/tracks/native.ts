@@ -10,6 +10,10 @@ export interface NativeRecorder {
     limit: number;
   }): Promise<{ points: TrackPoint[] }>;
   acknowledge(options: { ownerId: string; ids: string[] }): Promise<void>;
+  configureUpload(options:{ownerId:string;token:string;apiKey:string}):Promise<void>;
+  uploadReady(options:{ownerId:string}):Promise<{ready:boolean}>;
+  clearUpload():Promise<void>;
+  openMap(options:{url:string}):Promise<void>;
 }
 export const nativeRecorder =
   registerPlugin<NativeRecorder>("TogetherLocation");

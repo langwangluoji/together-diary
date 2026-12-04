@@ -93,9 +93,35 @@ public class TogetherLocation extends Plugin {
                 result.put("recording", id != null);
                 result.put("ownerId", id == null ? JSONObject.NULL : id);
                 result.put("count", id == null ? 0 : TrackQueue.open(getContext()).count(id));
+                result.put("uploadStatus", LatestUploader.status);
                 call.resolve(result);
             } catch (Exception e) { call.reject("无法读取定位状态", e); }
         });
+    }
+
+    @PluginMethod public void configureUpload(PluginCall call) {
+        try {
+            String id=owner(call),token=call.getString("token"),apiKey=call.getString("apiKey");
+            if(token==null||!token.matches("[a-f0-9]{64}")||apiKey==null||apiKey.length()>2048)throw new IllegalArgumentException("同步配置无效");
+            JSONObject old=LatestUploader.load(getContext());
+            JSONObject value=new JSONObject().put("ownerId",id).put("token",token).put("apiKey",apiKey).put("expiresAt",System.currentTimeMillis()+29L*86400000L);
+            if(old!=null&&id.equals(old.optString("ownerId"))&&old.has("point"))value.put("point",old.getJSONObject("point"));
+            LatestUploader.save(getContext(),value);call.resolve();
+        } catch(Exception e){call.reject("无法保存后台同步配置");}
+    }
+    @PluginMethod public void uploadReady(PluginCall call) {
+        try {call.resolve(new JSObject().put("ready",LatestUploader.available(getContext(),owner(call))));}
+        catch(Exception e){call.resolve(new JSObject().put("ready",false));}
+    }
+    @PluginMethod public void clearUpload(PluginCall call) {
+        LatestUploader.clear(getContext());call.resolve();
+    }
+    @PluginMethod public void openMap(PluginCall call) {
+        try {
+            android.net.Uri uri=android.net.Uri.parse(call.getString("url",""));
+            if(!"https".equals(uri.getScheme())||!"uri.amap.com".equals(uri.getHost())||!("/marker".equals(uri.getPath())||"/navigation".equals(uri.getPath())))throw new IllegalArgumentException("地图地址无效");
+            getActivity().startActivity(new Intent(Intent.ACTION_VIEW,uri));call.resolve();
+        }catch(Exception e){call.reject("无法打开外部地图，请确认已安装浏览器或高德地图");}
     }
 
     @PluginMethod public void read(PluginCall call) {

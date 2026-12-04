@@ -16,3 +16,4 @@ work/
 *.keystore
 *.dpapi
 desktop/runtime/
+supabase/.temp/

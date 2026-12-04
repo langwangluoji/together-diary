@@ -22,6 +22,7 @@ public final class TrackService extends Service {
     static com.getcapacitor.PluginCall pending;
     private LocationListener listener;
     private LocationManager locations;
+    private LatestUploader uploader;
 
     static void cancel(Context context) {
         ++generation;
@@ -35,6 +36,7 @@ public final class TrackService extends Service {
     }
 
     private void finishSession() {
+        if (uploader != null) uploader.close();
         if (locations != null && listener != null) locations.removeUpdates(listener);
         stopForeground(true);
         stopSelf();
@@ -80,6 +82,7 @@ public final class TrackService extends Service {
             if (network) locations.requestLocationUpdates(LocationManager.NETWORK_PROVIDER, interval, distance, listener);
 
             owner = intent.getStringExtra("owner");
+            uploader = new LatestUploader(this, owner);
             pending.resolve();
             pending = null;
         } catch (Exception e) {
@@ -110,7 +113,12 @@ public final class TrackService extends Service {
                 if (generation != sessionGeneration || active != TrackService.this || !sessionOwner.equals(owner)) return;
                 try {
                     JSONObject point = point(location, segment);
-                    if (point != null) TrackQueue.open(TrackService.this).append(sessionOwner, point);
+                    if (point != null) {
+                        TrackQueue.open(TrackService.this).append(sessionOwner, point);
+                        // A network/configuration failure must never interrupt local capture.
+                        try { LatestUploader.offer(TrackService.this, sessionOwner, point); }
+                        catch (Exception ignored) { LatestUploader.status = "请打开 App 更新同步配置"; }
+                    }
                 } catch (Exception e) {
                     cancel(TrackService.this);
                 }
@@ -124,6 +132,7 @@ public final class TrackService extends Service {
 
     @Override public IBinder onBind(Intent intent) { return null; }
     @Override public void onDestroy() {
+        if (uploader != null) uploader.close();
         if (locations != null && listener != null) locations.removeUpdates(listener);
         if (active == this) {
             owner = null;
