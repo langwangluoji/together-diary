@@ -1,0 +1,126 @@
+package app.together.diary;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import com.getcapacitor.*;
+import com.getcapacitor.annotation.*;
+import java.util.ArrayList;
+import org.json.JSONObject;
+
+@CapacitorPlugin(name = "TogetherLocation", permissions = {
+    @Permission(alias = "position", strings = {Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION}),
+    @Permission(alias = "notice", strings = {Manifest.permission.POST_NOTIFICATIONS})
+})
+public class TogetherLocation extends Plugin {
+    private boolean promptOpen;
+
+    private String owner(PluginCall call) {
+        String value = call.getString("ownerId");
+        if (value == null || value.trim().isEmpty() || value.length() > 128)
+            throw new IllegalArgumentException("账户标识无效");
+        return value;
+    }
+
+    private boolean granted(String permission) {
+        return ContextCompat.checkSelfPermission(getContext(), permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean positionGranted() {
+        return granted(Manifest.permission.ACCESS_COARSE_LOCATION) || granted(Manifest.permission.ACCESS_FINE_LOCATION);
+    }
+
+    @PluginMethod public void start(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                owner(call);
+                String mode = call.getString("mode");
+                if (!"daily".equals(mode) && !"trip".equals(mode)) throw new IllegalArgumentException("记录模式无效");
+                if (promptOpen || TrackService.pending != null || TrackService.owner != null)
+                    throw new IllegalStateException("已有足迹记录或授权请求，请先停止");
+                TrackService.pending = call;
+                ++TrackService.generation;
+                ArrayList<String> missing = new ArrayList<>();
+                if (!positionGranted()) missing.add("position");
+                if (Build.VERSION.SDK_INT >= 33 && !granted(Manifest.permission.POST_NOTIFICATIONS)) missing.add("notice");
+                if (missing.isEmpty()) launch(call);
+                else {
+                    promptOpen = true;
+                    requestPermissionForAliases(missing.toArray(new String[0]), call, "afterPermissions");
+                }
+            } catch (Exception e) {
+                if (TrackService.pending == call) TrackService.pending = null;
+                call.reject(e.getMessage(), e);
+            }
+        });
+    }
+
+    @PermissionCallback private void afterPermissions(PluginCall call) {
+        promptOpen = false;
+        if (call != null && TrackService.pending == call) launch(call);
+    }
+
+    private void launch(PluginCall call) {
+        try {
+            if (!positionGranted()) throw new IllegalStateException("需要系统位置权限");
+            if (!NotificationManagerCompat.from(getContext()).areNotificationsEnabled())
+                throw new IllegalStateException("请开启系统通知，以便随时停止足迹记录");
+            Intent service = new Intent(getContext(), TrackService.class)
+                .putExtra("owner", owner(call)).putExtra("mode", call.getString("mode"))
+                .putExtra("generation", TrackService.generation);
+            ContextCompat.startForegroundService(getContext(), service);
+        } catch (Exception e) {
+            TrackService.pending = null;
+            call.reject(e.getMessage(), e);
+        }
+    }
+
+    @PluginMethod public void stop(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            TrackService.cancel(getContext());
+            call.resolve();
+        });
+    }
+
+    @PluginMethod public void status(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                String id = TrackService.owner;
+                JSObject result = new JSObject();
+                result.put("recording", id != null);
+                result.put("ownerId", id == null ? JSONObject.NULL : id);
+                result.put("count", id == null ? 0 : TrackQueue.open(getContext()).count(id));
+                call.resolve(result);
+            } catch (Exception e) { call.reject("无法读取定位状态", e); }
+        });
+    }
+
+    @PluginMethod public void read(PluginCall call) {
+        try {
+            int limit = call.getInt("limit", 100);
+            if (limit < 1 || limit > 500) throw new IllegalArgumentException("每批可读取 1–500 点");
+            JSObject result = new JSObject();
+            result.put("points", TrackQueue.open(getContext()).read(owner(call), limit));
+            call.resolve(result);
+        } catch (Exception e) { call.reject("无法读取本机轨迹", e); }
+    }
+
+    @PluginMethod public void acknowledge(PluginCall call) {
+        try {
+            JSArray array = call.getArray("ids");
+            if (array == null || array.length() > 500) throw new IllegalArgumentException("点位清单无效");
+            ArrayList<String> ids = new ArrayList<>();
+            for (int i = 0; i < array.length(); i++) ids.add(array.getString(i));
+            TrackQueue.open(getContext()).acknowledge(owner(call), ids);
+            call.resolve();
+        } catch (Exception e) { call.reject("无法确认本机轨迹", e); }
+    }
+
+    @Override protected void handleOnDestroy() {
+        if (TrackService.pending != null) TrackService.cancel(getContext());
+    }
+}
+
