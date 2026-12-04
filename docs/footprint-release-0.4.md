@@ -32,3 +32,13 @@ Android记录需用户开启并授予系统权限；系统强制停止或重启�
 ## 文件位置
 
 源码：`E:\Document\FILE_package\日记项目`。归档：`日记数据/加密归档`。安装包：`日记数据/安装包`。APK原始逆向证据留在本地research/steplife，不上传GitHub。
+
+## 发布结果
+
+- 源码提交：701aed09ae3f2d69bd5b2c41d4fdcdb80e0c76f4。
+- Pages运行47285163385：构建与部署成功；线上HTTP200，资源含行程、共同回忆及足迹恢复。
+- Android运行47285163657：签名Release构建、单元测试、Android35模拟器测试全部成功。
+- APK：0.4.0-beta，versionCode17；包名app.together.diary。
+- APK SHA-256：7f1ccd5b14721f719ac456d8b32c4011c1bb27bb5a6628296746a23fe9cfad2b。
+- 签名证书SHA-256：46d975db8d2bd8eb9349edee5e42d1bb3ca02f806b733c6e7f7fa4611dd9f2da，与上一版一致。
+- 已额外检查360×800手机更多功能菜单与归档入口。

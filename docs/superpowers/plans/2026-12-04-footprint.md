@@ -22,8 +22,8 @@ Account switches during async sync; GPS glitches or timestamp gaps; overlapping 
 - [x] Journey core: journey.ts and journey.test.ts. Quality screening, stops >=5min within bounded radius, movements and gaps, conservative mode classification, shared stops temporal overlap, time-based playback.
 - [x] Map scaling: geometry.ts and tests; zoom-aware simplification/viewport filtering, bounded rendered points, latest positions retained, no joining different owners or discontinuities.
 - [x] Experience: TracksPage, JourneyPanel, track stylesheet, App navigation. Date/month/year/all periods, itinerary, corrections and saved places via existing records, record/photo links, shared memories, archive entry.
-- [ ] Validation: full unit tests, production build, responsive browser checks, Android CI and desktop tests. Review and fix then commit/push, verify deployment and APK artifacts; document real-device limits.
+- [x] Validation: full unit tests, production build, responsive browser checks, Android CI and desktop tests. Review and fix then commit/push, verify deployment and APK artifacts; document real-device limits.
 
 ## Review ledger
 - Independent review found overlapping stay candidate, antimeridian line and centroid, interrupted place draft, raw-distance/viewport quality mismatch and offline recovery-key omission; all fixed with regressions.
-- Local full suite:163/163 pass; production build pass. Browser:390x844 and1280x900, map/history/place form/memory/editor checked. Deployment/native CI pending.
+- Local full suite:163/163 pass; production build pass. Browser:390x844 and1280x900, map/history/place form/memory/editor checked. Pages47285163385 and Android47285163657 both passed. APK versionCode17, stable signer verified.
