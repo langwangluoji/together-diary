@@ -14,6 +14,12 @@
 
 本地验证：`pnpm exec vitest run tests/diary-push-sql.test.ts tests/diary-push-worker.test.ts`。SQL 用 PGlite，HTTP 用内存 mock，不发送真实通知。真实送达须配置极光应用后在两账户安卓真机验证。
 
+## 微信传输与数据库权限
+
+Edge 函数通过 `service_role` 调用 `enqueue_wechat_request`，由数据库 `pg_net` 向固定 PushPlus HTTPS 地址发送预设消息。Edge 轮询 `read_wechat_response`，只取得就绪状态、HTTP 状态码和三位业务码。普通网站账号无权执行这两个 RPC。
+
+当前线上 PostgREST 仅开放 `public` 和 `graphql_public`。指定 `Accept-Profile: net` 返回 HTTP 406 和 `PGRST106`。托管扩展的请求与响应表由 `supabase_admin` 持有，迁移角色执行 `REVOKE` 后仍保留既有 PUBLIC 授权。具有数据库直连及相应 SQL 权限的角色可以读取待发请求中的 PushPlus 令牌、验证码或调度密钥。部署时应保持 `net` 在 Data API 开放范围之外，并限制数据库直连权限。
+
 ## 微信绑定与投递
 
 用户先在 PushPlus 完成 ClawBot 微信关联，再在日记应用明确同意发送验证码。绑定接口只接受 POST，支持 status、start、verify、test、unbind。六位验证码有效期 10 分钟，连续输错 5 次后需重新申请。验证码与测试提醒共用发送额度，每个账号和每个令牌均需间隔 60 秒，每个 UTC 日最多 10 次。提交的令牌按账号保存在 Supabase Vault，绑定后可跨会话使用。解绑和账号删除会移除对应凭据。
