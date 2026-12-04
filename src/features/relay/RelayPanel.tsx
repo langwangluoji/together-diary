@@ -31,7 +31,7 @@ function AccountRelay({ owner }: { owner: string }) {
   const { buildOwnBackup, importBackup } = useDiary();
   const [secret, setSecret] = useState(""),
     [email, setEmail] = useState(""),
-    [scope, setScope] = useState<Scope>("history");
+    [scope, setScope] = useState<Scope>("archive");
   const [items, setItems] = useState<RelayMetadata[]>([]),
     [grants, setGrants] = useState<Grant[]>([]);
   const [usage, setUsage] = useState<number | null>(null);
@@ -79,8 +79,12 @@ function AccountRelay({ owner }: { owner: string }) {
     }
   }
   async function recover(item: RelayMetadata, restore: boolean) {
-    const backup = await withKeys(secret?[secret]:await accountKeys(item.owner_id,item.kind,owner),key=>readRelay(item,key));
-    if(secret && item.owner_id===owner)await rememberLegacy(owner,item.kind,secret);
+    const backup = await withKeys(
+      secret ? [secret] : await accountKeys(item.owner_id, item.kind, owner),
+      (key) => readRelay(item, key),
+    );
+    if (secret && item.owner_id === owner)
+      await rememberLegacy(owner, item.kind, secret);
     return finishRecovery(backup, item, restore);
   }
   async function finishRecovery(
@@ -120,26 +124,33 @@ function AccountRelay({ owner }: { owner: string }) {
       </p>
       <fieldset disabled={busy}>
         <legend>账号备份与恢复</legend>
-        <p>登录后自动取得账号密钥，日常无需填写口令。服务端具备恢复能力；快照备份只包含你自己的日记。</p>
-        <details><summary>旧版口令恢复</summary>
-        <label>
-          旧版恢复口令（新数据留空）
-          <input
-            type="password"
-            autoComplete="off"
-            value={secret}
-            onChange={(e) => setSecret(e.target.value)}
-          />
-        </label>
         <p>
-          成功恢复自己的旧档后，原口令将由账号托管，之后无需再填。
-        </p></details>
+          登录后自动取得账号密钥，日常无需填写口令。服务端具备恢复能力；快照备份只包含你自己的日记。
+        </p>
+        <details>
+          <summary>旧版口令恢复</summary>
+          <label>
+            旧版恢复口令（新数据留空）
+            <input
+              type="password"
+              autoComplete="off"
+              value={secret}
+              onChange={(e) => setSecret(e.target.value)}
+            />
+          </label>
+          <p>成功恢复自己的旧档后，原口令将由账号托管，之后无需再填。</p>
+        </details>
         <button
           onClick={() =>
             void run(async () => {
               const backup = await buildOwnBackup();
               check();
-              await uploadRelay(owner, "snapshot", backup, await ownKey(owner,"snapshot"));
+              await uploadRelay(
+                owner,
+                "snapshot",
+                backup,
+                await ownKey(owner, "snapshot"),
+              );
               await refresh();
               return "加密快照已保存";
             })
@@ -177,14 +188,27 @@ function AccountRelay({ owner }: { owner: string }) {
                     )
                   )
                     throw new Error("请选择以原始对象 UUID 命名的快照");
-                  if(file.size>16777216)throw new Error("归档超过 16 MiB");
-                  const envelope=JSON.parse(await file.text());
-                  const backup = await withKeys(secret?[secret]:await accountKeys(owner,"snapshot",owner),key=>open({id,owner_id:owner,kind:"snapshot"},envelope,key));
-                  if(secret)await rememberLegacy(owner,"snapshot",secret);
+                  if (file.size > 16777216) throw new Error("归档超过 16 MiB");
+                  const envelope = JSON.parse(await file.text());
+                  const backup = await withKeys(
+                    secret
+                      ? [secret]
+                      : await accountKeys(owner, "snapshot", owner),
+                    (key) =>
+                      open(
+                        { id, owner_id: owner, kind: "snapshot" },
+                        envelope,
+                        key,
+                      ),
+                  );
                   const json = JSON.stringify(backup);
                   parseBackup(json);
                   check();
                   const n = await importBackup(new File([json], "恢复.json"));
+                  if (secret)
+                    await rememberLegacy(owner, "snapshot", secret).catch(
+                      () => {},
+                    );
                   return `已从电脑归档恢复 ${n} 条私人副本`;
                 });
             }}
@@ -208,8 +232,17 @@ function AccountRelay({ owner }: { owner: string }) {
                   throw new Error("当前账户没有此快照的归档恢复授权");
                 if (file.size > 16777216)
                   throw new Error("归档密文超过 16 MiB");
-                const envelope=JSON.parse(await file.text());
-                const backup = await withKeys(secret?[secret]:await accountKeys(metadata.owner_id,metadata.kind,owner),key=>decryptRelay({...metadata,envelope},key));
+                const envelope = JSON.parse(await file.text());
+                const backup = await withKeys(
+                  secret
+                    ? [secret]
+                    : await accountKeys(
+                        metadata.owner_id,
+                        metadata.kind,
+                        owner,
+                      ),
+                  (key) => decryptRelay({ ...metadata, envelope }, key),
+                );
                 if (metadata.kind === "track") {
                   const data = backup as {
                     format: string;
@@ -275,20 +308,59 @@ function AccountRelay({ owner }: { owner: string }) {
           </article>
         ))}
       </fieldset>
-      <details><summary>独立保存账号恢复密钥</summary><p>此文件能解密你的电脑归档，请保存在私密离线位置，不要上传 GitHub。需要离线恢复时，可将文件中对应类型的一条密钥填入旧版口令框尝试解密。</p><button disabled={busy} onClick={()=>void run(async()=>{
-        const track=await accountKeys(owner,"track",owner),snapshot=await accountKeys(owner,"snapshot",owner);check();
-        const blob=new Blob([JSON.stringify({format:"together-account-recovery",version:1,owner_id:owner,track,snapshot},null,2)],{type:"application/json"});
-        const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download="两人日记-私密恢复密钥.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);return "恢复密钥已导出，请私下保存";
-      })}>导出我的恢复密钥</button></details>
+      <details>
+        <summary>独立保存账号恢复密钥</summary>
+        <p>
+          此文件能解密你的电脑归档，请保存在私密离线位置，不要上传
+          GitHub。需要离线恢复时，可将文件中对应类型的一条密钥填入旧版口令框尝试解密。
+        </p>
+        <button
+          disabled={busy}
+          onClick={() =>
+            void run(async () => {
+              const track = await accountKeys(owner, "track", owner),
+                snapshot = await accountKeys(owner, "snapshot", owner);
+              check();
+              const blob = new Blob(
+                [
+                  JSON.stringify(
+                    {
+                      format: "together-account-recovery",
+                      version: 1,
+                      owner_id: owner,
+                      track,
+                      snapshot,
+                    },
+                    null,
+                    2,
+                  ),
+                ],
+                { type: "application/json" },
+              );
+              const url = URL.createObjectURL(blob),
+                a = document.createElement("a");
+              a.href = url;
+              a.download = "两人日记-私密恢复密钥.json";
+              a.click();
+              setTimeout(() => URL.revokeObjectURL(url), 1000);
+              return "恢复密钥已导出，请私下保存";
+            })
+          }
+        >
+          导出我的恢复密钥
+        </button>
+      </details>
       <fieldset disabled={busy}>
-        <legend>共享与委托</legend>
+        <legend>委托归档</legend>
+        <p>
+          足迹随情侣空间自动共享，可在足迹页暂停。这里用于额外指定恢复管理员。
+        </p>
         <label>
           授权范围
           <select
             value={scope}
             onChange={(e) => setScope(e.target.value as Scope)}
           >
-            <option value="history">当前伴侣可读取历史足迹</option>
             <option value="archive">委托归档全部足迹与日记快照</option>
           </select>
         </label>
@@ -312,22 +384,24 @@ function AccountRelay({ owner }: { owner: string }) {
           授权此账户
         </button>
         <p>撤回后停止新的云端读取。对方已下载的副本仍在其设备上。</p>
-        {grants.map((g) => (
-          <p key={g.grantee_id + g.scope}>
-            {g.email} · {g.scope === "archive" ? "归档与恢复" : "历史足迹"}{" "}
-            <button
-              onClick={() =>
-                void run(async () => {
-                  await revokeRelay(g.scope, g.grantee_id, owner);
-                  await refresh();
-                  return "已撤回授权";
-                })
-              }
-            >
-              撤回
-            </button>
-          </p>
-        ))}
+        {grants
+          .filter((g) => g.scope === "archive")
+          .map((g) => (
+            <p key={g.grantee_id + g.scope}>
+              {g.email} · {g.scope === "archive" ? "归档与恢复" : "历史足迹"}{" "}
+              <button
+                onClick={() =>
+                  void run(async () => {
+                    await revokeRelay(g.scope, g.grantee_id, owner);
+                    await refresh();
+                    return "已撤回授权";
+                  })
+                }
+              >
+                撤回
+              </button>
+            </p>
+          ))}
       </fieldset>
       <fieldset disabled={busy}>
         <legend>云端回收</legend>

@@ -26,6 +26,13 @@ public class LatestUploaderTest {
    LatestUploader.offer(context,"owner-a",new JSONObject().put("capturedAt",10));
    LatestUploader.offer(context,"owner-a",new JSONObject().put("capturedAt",5));
    assertEquals(10,LatestUploader.load(context).getJSONObject("point").getLong("capturedAt"));
+   JSONObject rotated=new JSONObject(config.toString()).put("token",new String(new char[64]).replace('\0','b'));
+   LatestUploader.configure(context,rotated);
+   assertEquals(10,LatestUploader.load(context).getJSONObject("point").getLong("capturedAt"));
+   LatestUploader.invalidate(context,token);
+   assertTrue(LatestUploader.available(context,"owner-a"));
+   LatestUploader.invalidate(context,rotated.getString("token"));
+   assertFalse(LatestUploader.available(context,"owner-a"));
   } finally {LatestUploader.clear(context);}
   assertNull(LatestUploader.load(context));
  }

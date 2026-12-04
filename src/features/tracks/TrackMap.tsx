@@ -1,41 +1,99 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import type { StoredPoint } from "./model";
 import { splitSegments } from "./model";
 export default function TrackMap({
   points,
-  ownerId, focus, viewKey, partnerName = "对方",
+  ownerId,
+  focus,
+  viewKey,
+  partnerName = "对方",
 }: {
   points: StoredPoint[];
   ownerId: string;
-  focus?: {target:string;nonce:number};
+  focus?: { target: string; nonce: number };
   viewKey?: string;
   partnerName?: string;
 }) {
+  const [tileMessage, setTileMessage] = useState("");
+  // An unchanged fix should not close the popup when the page clock ticks.
+  const geometry = JSON.stringify(
+    points.map((p) => [
+      p.ownerId,
+      p.id,
+      p.segmentId,
+      p.capturedAt,
+      p.latitude,
+      p.longitude,
+      p.accuracy,
+    ]),
+  );
+  const tiles = useRef<L.TileLayer | null>(null);
   const host = useRef<HTMLDivElement>(null),
     map = useRef<L.Map | null>(null),
     layer = useRef<L.LayerGroup | null>(null),
-    fitted = useRef(false), previousView = useRef(viewKey), lastFocus = useRef<number|undefined>(undefined);
+    fitted = useRef(false),
+    previousView = useRef(viewKey),
+    lastFocus = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!host.current) return;
-    const m = L.map(host.current, { preferCanvas: true, zoomControl:false }).setView([30, 104], 4);
+    const m = L.map(host.current, {
+      preferCanvas: true,
+      zoomControl: false,
+    }).setView([30, 104], 4);
     map.current = m;
-    L.control.zoom({position:"bottomright"}).addTo(m);
-    L.control.scale({imperial:false,position:"bottomleft"}).addTo(m);
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
-    }).addTo(m);
+    L.control.zoom({ position: "bottomright" }).addTo(m);
+    L.control.scale({ imperial: false, position: "bottomleft" }).addTo(m);
+    let errors = 0,
+      loaded = 0;
+    const timeout = setTimeout(() => {
+      if (!loaded)
+        setTileMessage("底图加载较慢；位置数据仍可同步，可使用下方高德入口。");
+    }, 12000);
+    const tileLayer = L.tileLayer(
+      "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {
+        maxZoom: 19,
+        attribution:
+          '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors',
+      },
+    );
+    tiles.current = tileLayer;
+    tileLayer.on("loading", () => {
+      errors = 0;
+    });
+    tileLayer.on("tileload", () => {
+      loaded++;
+      clearTimeout(timeout);
+    });
+    tileLayer.on("tileerror", () => {
+      errors++;
+      setTileMessage("底图部分加载失败；可重试或使用下方高德入口。");
+    });
+    tileLayer.on("load", () => {
+      if (!errors && loaded) setTileMessage("");
+    });
+    tileLayer.addTo(m);
     layer.current = L.layerGroup().addTo(m);
-    const resize = new ResizeObserver(() => m.invalidateSize());
-    resize.observe(host.current);
+    const resize =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => m.invalidateSize())
+        : null;
+    resize?.observe(host.current);
+    const fallback = resize
+      ? null
+      : setInterval(() => m.invalidateSize(), 1000);
     return () => {
-      resize.disconnect();
+      resize?.disconnect();
+      if (fallback) clearInterval(fallback);
+      clearTimeout(timeout);
+      tiles.current = null;
       m.remove();
       map.current = null;
       layer.current = null;
+      fitted.current = false;
+      lastFocus.current = undefined;
     };
   }, []);
   useEffect(() => {
@@ -45,7 +103,9 @@ export default function TrackMap({
     for (const owner of new Set(points.map((p) => p.ownerId))) {
       const own = owner === ownerId,
         color = own ? "#bc5079" : "#168880",
-        rows = points.filter((p) => p.ownerId === owner).sort((a,b)=>a.capturedAt-b.capturedAt);
+        rows = points
+          .filter((p) => p.ownerId === owner)
+          .sort((a, b) => a.capturedAt - b.capturedAt);
       for (const segment of splitSegments(rows)) {
         const coords = segment.map(
           (p) => [p.latitude, p.longitude] as L.LatLngTuple,
@@ -60,7 +120,7 @@ export default function TrackMap({
             smoothFactor: 1.4,
           }).addTo(layer.current!);
       }
-      const last = rows.at(-1);
+      const last = rows[rows.length - 1];
       if (last) {
         const text = document.createElement("div");
         text.textContent = `${own ? "我" : partnerName} · ${new Date(last.capturedAt).toLocaleString("zh-CN")} · 精度 ${Math.round(last.accuracy)} 米`;
@@ -82,15 +142,43 @@ export default function TrackMap({
     }
     const changedView = previousView.current !== viewKey;
     previousView.current = viewKey;
-    if(focus && lastFocus.current !== focus.nonce) {
-      lastFocus.current=focus.nonce;
-      const target=points.filter(p=>focus.target==="both" || (focus.target==="mine"?p.ownerId===ownerId:p.ownerId!==ownerId));
-      const targetBounds=L.latLngBounds(target.map(p=>[p.latitude,p.longitude] as L.LatLngTuple));
-      if(targetBounds.isValid()) {map.current.fitBounds(targetBounds,{padding:[50,65],maxZoom:16});fitted.current=true;}
-    } else if(bounds.isValid() && (!fitted.current || changedView)) {
-      map.current.fitBounds(bounds,{padding:[50,65],maxZoom:16});
-      fitted.current=true;
+    if (focus && lastFocus.current !== focus.nonce) {
+      lastFocus.current = focus.nonce;
+      const target = points.filter(
+        (p) =>
+          focus.target === "both" ||
+          (focus.target === "mine"
+            ? p.ownerId === ownerId
+            : p.ownerId !== ownerId),
+      );
+      const targetBounds = L.latLngBounds(
+        target.map((p) => [p.latitude, p.longitude] as L.LatLngTuple),
+      );
+      if (targetBounds.isValid()) {
+        map.current.fitBounds(targetBounds, { padding: [50, 65], maxZoom: 16 });
+        fitted.current = true;
+      }
+    } else if (bounds.isValid() && (!fitted.current || changedView)) {
+      map.current.fitBounds(bounds, { padding: [50, 65], maxZoom: 16 });
+      fitted.current = true;
     }
-  }, [points, ownerId, focus, viewKey, partnerName]);
-  return <div ref={host} className="track-map" aria-label="双方位置轨迹地图" />;
+  }, [geometry, ownerId, focus?.nonce, focus?.target, viewKey, partnerName]);
+  return (
+    <>
+      <div ref={host} className="track-map" aria-label="双方位置轨迹地图" />
+      {tileMessage && (
+        <div className="map-tile-notice" role="status">
+          {tileMessage}
+          <button
+            onClick={() => {
+              setTileMessage("正在重试底图…");
+              tiles.current?.redraw();
+            }}
+          >
+            重试底图
+          </button>
+        </div>
+      )}
+    </>
+  );
 }

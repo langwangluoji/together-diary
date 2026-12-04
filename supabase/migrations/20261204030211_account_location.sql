@@ -36,7 +36,7 @@ grant execute on function public.relay_account_key(uuid,text,uuid) to authentica
 create table public.couple_location_preferences (
  owner_id uuid primary key references auth.users(id) on delete cascade,
  space_id uuid references public.spaces(id) on delete cascade,
- share_live boolean not null default false,
+ share_live boolean not null default true, share_history boolean not null default true,
  note text not null default '', note_at timestamptz
 );
 create table public.couple_latest_positions (
@@ -62,43 +62,59 @@ revoke all on function public.couple_pair(uuid) from public,anon,authenticated;
 
 create function public.couple_state(p_actor uuid) returns jsonb
 language plpgsql security definer set search_path='' as $$
-declare pair record; mine public.couple_location_preferences; other public.couple_location_preferences;
+declare pair record; mine public.couple_location_preferences; other public.couple_location_preferences; who uuid; recipient uuid;
 begin
  if auth.uid() is null or auth.uid() is distinct from p_actor then raise exception '账户已切换';end if;
  select * into pair from public.couple_pair(p_actor);
+ -- Pairing is the default sharing boundary; explicit pause preferences are preserved.
+ if pair.partner_id is not null then
+  perform pg_advisory_xact_lock(hashtextextended(least(p_actor,pair.partner_id)::text,0));
+  perform pg_advisory_xact_lock(hashtextextended(greatest(p_actor,pair.partner_id)::text,0));
+  for who in select x from unnest(array[p_actor,pair.partner_id]) x order by x loop
+   recipient:=case when who=p_actor then pair.partner_id else p_actor end;
+   if coalesce((select share_history from public.couple_location_preferences where owner_id=who and space_id=pair.space_id),true) then
+    insert into public.relay_grants values(who,recipient,'history',pair.space_id)
+    on conflict(owner_id,grantee_id,scope) do update set space_id=excluded.space_id where relay_grants.space_id is distinct from excluded.space_id;
+   end if;
+  end loop;
+ end if;
  select * into mine from public.couple_location_preferences where owner_id=p_actor and space_id=pair.space_id;
  select * into other from public.couple_location_preferences where owner_id=pair.partner_id and space_id=pair.space_id;
  return jsonb_build_object(
-  'share_live',coalesce(mine.share_live,false),
+  'space_id',pair.space_id,'share_live',pair.partner_id is not null and coalesce(mine.share_live,true),
   'share_history',exists(select from public.relay_grants g where g.owner_id=p_actor and g.grantee_id=pair.partner_id and g.scope='history' and public.relay_active(g)),
   'own_point',(select point from public.couple_latest_positions where owner_id=p_actor),
   'note',coalesce(mine.note,''),'note_at',mine.note_at,
   'partner',case when pair.partner_id is null then null else jsonb_build_object(
-    'id',pair.partner_id,'sharing',coalesce(other.share_live,false),
-    'point',case when other.share_live then (select point from public.couple_latest_positions where owner_id=pair.partner_id) else null end,
+    'id',pair.partner_id,'sharing',coalesce(other.share_live,true),'share_history',coalesce(other.share_history,true),
+    'point',case when coalesce(other.share_live,true) then (select point from public.couple_latest_positions where owner_id=pair.partner_id) else null end,
     'note',coalesce(other.note,''),'note_at',other.note_at) end);
 end;$$;
 revoke all on function public.couple_state(uuid) from public,anon;
 grant execute on function public.couple_state(uuid) to authenticated;
 
-create function public.couple_share(p_live boolean,p_history boolean,p_actor uuid) returns void
+create function public.couple_share(p_field text,p_enabled boolean,p_space uuid,p_actor uuid) returns void
 language plpgsql security definer set search_path='' as $$
 declare pair record;
 begin
  if auth.uid() is null or auth.uid() is distinct from p_actor then raise exception '账户已切换';end if;
- if p_live is null or p_history is null then raise exception '请选择共享状态';end if;
+ if p_enabled is null or p_field is null or p_field not in ('live','history') then raise exception '请选择共享状态';end if;
  perform pg_advisory_xact_lock(hashtextextended(p_actor::text,0));
  select * into pair from public.couple_pair(p_actor);
- if pair.partner_id is null and (p_live or p_history) then raise exception '请先在设置中完成情侣配对';end if;
- insert into public.couple_location_preferences(owner_id,space_id,share_live) values(p_actor,pair.space_id,p_live)
- on conflict(owner_id) do update set space_id=excluded.space_id,share_live=excluded.share_live,
+ if pair.partner_id is null or pair.space_id is distinct from p_space then raise exception '配对空间已变化，请刷新后再操作';end if;
+ insert into public.couple_location_preferences(owner_id,space_id,share_live,share_history) values(p_actor,pair.space_id,case when p_field='live' then p_enabled else true end,case when p_field='history' then p_enabled else true end)
+ on conflict(owner_id) do update set space_id=excluded.space_id,
+ share_live=case when p_field='live' then p_enabled when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.share_live else true end,
+ share_history=case when p_field='history' then p_enabled when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.share_history else true end,
  note=case when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.note else '' end,
  note_at=case when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.note_at else null end;
- delete from public.relay_grants where owner_id=p_actor and scope='history';
- if p_history then insert into public.relay_grants values(p_actor,pair.partner_id,'history',pair.space_id);end if;
+ if p_field='history' then
+  delete from public.relay_grants where owner_id=p_actor and scope='history';
+  if p_enabled then insert into public.relay_grants values(p_actor,pair.partner_id,'history',pair.space_id);end if;
+ end if;
 end;$$;
-revoke all on function public.couple_share(boolean,boolean,uuid) from public,anon;
-grant execute on function public.couple_share(boolean,boolean,uuid) to authenticated;
+revoke all on function public.couple_share(text,boolean,uuid,uuid) from public,anon;
+grant execute on function public.couple_share(text,boolean,uuid,uuid) to authenticated;
 
 create function public.couple_store_position(p_owner uuid,p_point jsonb) returns void
 language plpgsql security definer set search_path='' as $$
@@ -132,20 +148,21 @@ end;$$;
 revoke all on function public.couple_position(jsonb,uuid) from public,anon;
 grant execute on function public.couple_position(jsonb,uuid) to authenticated;
 
-create function public.couple_checkin(p_note text,p_actor uuid) returns void
+create function public.couple_checkin(p_note text,p_space uuid,p_actor uuid) returns void
 language plpgsql security definer set search_path='' as $$
 declare pair record;
 begin
  if auth.uid() is null or auth.uid() is distinct from p_actor then raise exception '账户已切换';end if;
  if p_note is null or p_note not in ('我已到家','出发啦','一切都好','') then raise exception '平安状态无效';end if;
  select * into pair from public.couple_pair(p_actor);
- if pair.partner_id is null then raise exception '请先完成情侣配对';end if;
+ if pair.partner_id is null or pair.space_id is distinct from p_space then raise exception '配对空间已变化，请刷新后再操作';end if;
  insert into public.couple_location_preferences(owner_id,space_id,note,note_at) values(p_actor,pair.space_id,p_note,now())
  on conflict(owner_id) do update set space_id=excluded.space_id,note=excluded.note,note_at=excluded.note_at,
- share_live=case when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.share_live else false end;
+ share_live=case when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.share_live else true end,
+ share_history=case when couple_location_preferences.space_id=excluded.space_id then couple_location_preferences.share_history else true end;
 end;$$;
-revoke all on function public.couple_checkin(text,uuid) from public,anon;
-grant execute on function public.couple_checkin(text,uuid) to authenticated;
+revoke all on function public.couple_checkin(text,uuid,uuid) from public,anon;
+grant execute on function public.couple_checkin(text,uuid,uuid) to authenticated;
 
 create function public.couple_device_register(p_device uuid,p_actor uuid) returns text
 language plpgsql security definer set search_path='' as $$
@@ -178,7 +195,7 @@ declare account uuid;
 begin
  if p_token is null or length(p_token)<>64 then raise exception '设备凭据无效';end if;
  select owner_id into account from public.couple_location_devices where token_hash=encode(sha256(convert_to(p_token,'UTF8')),'hex') and expires_at>now();
- if account is null then raise exception '设备凭据已过期，请打开 App 更新';end if;
+ if account is null then raise exception '设备凭据已过期，请打开 App 更新' using errcode='28000';end if;
  perform public.couple_store_position(account,p_point);
 end;$$;
 revoke all on function public.couple_device_position(text,jsonb) from public;
@@ -210,9 +227,20 @@ grant execute on function public.relay_remember_legacy(text,text,uuid) to authen
 create function public.relay_legacy_keys(p_owner uuid,p_kind text,p_actor uuid) returns jsonb
 language plpgsql security definer set search_path='' as $$
 begin
- -- Reuse the same owner/type/grant authorization as current keys.
+ -- Human legacy passwords may have been reused for other files: never disclose to recipients.
+ if p_owner is distinct from p_actor then raise exception '旧版口令仅限本人';end if;
  perform public.relay_account_key(p_owner,p_kind,p_actor);
  return coalesce((select jsonb_agg(s.decrypted_secret) from public.relay_legacy_key_refs r join vault.decrypted_secrets s on s.id=r.secret_id where r.owner_id=p_owner and r.kind=p_kind),'[]'::jsonb);
 end;$$;
 revoke all on function public.relay_legacy_keys(uuid,text,uuid) from public,anon;
 grant execute on function public.relay_legacy_keys(uuid,text,uuid) to authenticated;
+
+-- Cancellation may finish after an auth transition; possession only revokes this token.
+create function public.couple_device_forget(p_token text) returns void
+language plpgsql security definer set search_path='' as $$
+begin
+ if p_token is null or length(p_token)<>64 then return;end if;
+ delete from public.couple_location_devices where token_hash=encode(sha256(convert_to(p_token,'UTF8')),'hex');
+end;$$;
+revoke all on function public.couple_device_forget(text) from public;
+grant execute on function public.couple_device_forget(text) to anon,authenticated;

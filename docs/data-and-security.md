@@ -51,6 +51,15 @@
 Supabase 检查仍提示：
 
 - [泄露密码检测未启用](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection)：前端要求 12 位密码，此要求不等于服务端泄露密码检测。当前未为该功能购买付费方案。
-- [登录用户可执行 SECURITY DEFINER 函数](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable)：这是事务、配对与 Vault 设置接口的预期设计。函数内部重新检查身份和权限，并锁定 search_path；匿名无执行权限，密钥读取仅限服务端角色。
+- [登录用户可执行 SECURITY DEFINER 函数](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable)：这是事务、配对与 Vault 设置接口的预期设计。函数内部重新检查身份和权限，并锁定 search_path；原有管理接口匿名无执行权限。0.3 版账号密钥通过严格校验所有者／用途／授权的 RPC 提供给已登录用户；设备最新位置接口允许匿名角色携带高熵、限时、可撤销的只写凭据调用，不能读取数据或更改权限。
 
 离线缓存已经下载的内容无法远程保证抹除；客户端成功联网同步后会清理失效的共享记录与伴侣照片。云端照片采用不可变路径，软删除恢复不立即物理清理照片，存储回收应按未来保留期策略管理。
+
+
+## 0.3 账号托管与位置共享
+
+轨迹和快照分别使用随机密钥，Supabase Vault 加密保存；旧版口令在本人成功解密并选择恢复后托管。此方案允许服务端恢复，不承诺端到端加密。授权伴侣只能取得轨迹密钥，受托恢复者须有独立 archive 授权。
+
+最新位置单独保存一条，同一空间绑定后默认伴侣可读取，已明确暂停的状态会保留；解除配对后失效。所有操作携带预期空间，防止旧页面作用于新伴侣。位置和心情不加入公开仓库。设备凭据数据库只存 SHA-256 摘要，有效期三十天，仅可写入绑定账号的最新位置；账号退出时停止本机服务、清除本机凭据并尝试撤销远端凭据。网络断开时远端撤销可能延后至到期，已删除的本机凭据不再使用。
+
+网页地图明文缓存仍由设备和同源脚本边界保护。共享撤销阻止新读取，但不会远程销毁已下载密文、已知密钥或截图。账号登录和邮箱安全决定账号托管数据的保护强度。

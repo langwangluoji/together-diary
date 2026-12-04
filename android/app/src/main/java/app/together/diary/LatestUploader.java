@@ -37,6 +37,15 @@ final class LatestUploader implements AutoCloseable {
   return new JSONObject(new String(cipher.doFinal(Base64.decode(raw,Base64.NO_WRAP)),StandardCharsets.UTF_8));
  }
  static synchronized void clear(Context c){prefs(c).edit().clear().commit();status="尚未配置";}
+ static synchronized void configure(Context c,JSONObject config) throws Exception {
+  JSONObject old=load(c);
+  if(old!=null&&config.getString("ownerId").equals(old.optString("ownerId"))&&old.has("point"))config.put("point",old.getJSONObject("point"));
+  save(c,config);
+ }
+ static synchronized void invalidate(Context c,String token) throws Exception {
+  JSONObject config=load(c);
+  if(config!=null&&token.equals(config.optString("token"))){config.put("expiresAt",0);save(c,config);}
+ }
  static synchronized boolean available(Context c,String owner) throws Exception {
   JSONObject config=load(c);return config!=null && owner.equals(config.optString("ownerId")) && config.optLong("expiresAt")>System.currentTimeMillis();
  }
@@ -63,7 +72,8 @@ final class LatestUploader implements AutoCloseable {
    try(java.io.OutputStream out=request.getOutputStream()){out.write(body);}
    int code=request.getResponseCode();
    if(code>=200&&code<300){uploaded=point.getLong("capturedAt");status="最新位置已同步";}
-   else status=code==401||code==403?"请打开 App 更新同步授权":"位置同步待重试";
+   else if(code==401||code==403){invalidate(context,config.getString("token"));status="请打开 App 更新同步授权";}
+   else status="位置同步待重试";
   }catch(Exception ignored){status="离线或网络受限 · 稍后重试";}
   finally{HttpURLConnection c=connection;connection=null;if(c!=null)c.disconnect();}
  }

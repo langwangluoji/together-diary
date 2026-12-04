@@ -94,6 +94,7 @@ public class TogetherLocation extends Plugin {
                 result.put("ownerId", id == null ? JSONObject.NULL : id);
                 result.put("count", id == null ? 0 : TrackQueue.open(getContext()).count(id));
                 result.put("uploadStatus", LatestUploader.status);
+                result.put("pendingOwnerId", TrackService.pending == null ? JSONObject.NULL : TrackService.pending.getString("ownerId"));
                 call.resolve(result);
             } catch (Exception e) { call.reject("无法读取定位状态", e); }
         });
@@ -103,10 +104,8 @@ public class TogetherLocation extends Plugin {
         try {
             String id=owner(call),token=call.getString("token"),apiKey=call.getString("apiKey");
             if(token==null||!token.matches("[a-f0-9]{64}")||apiKey==null||apiKey.length()>2048)throw new IllegalArgumentException("同步配置无效");
-            JSONObject old=LatestUploader.load(getContext());
             JSONObject value=new JSONObject().put("ownerId",id).put("token",token).put("apiKey",apiKey).put("expiresAt",System.currentTimeMillis()+29L*86400000L);
-            if(old!=null&&id.equals(old.optString("ownerId"))&&old.has("point"))value.put("point",old.getJSONObject("point"));
-            LatestUploader.save(getContext(),value);call.resolve();
+            LatestUploader.configure(getContext(),value);call.resolve();
         } catch(Exception e){call.reject("无法保存后台同步配置");}
     }
     @PluginMethod public void uploadReady(PluginCall call) {

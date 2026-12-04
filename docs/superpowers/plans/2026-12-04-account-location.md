@@ -8,7 +8,7 @@
 **Spec:** ../specs/2026-12-04-account-location-design.md
 
 ## Global Constraints
-- 不自动开启定位或共享，不读取用户实际私密内容或输出密钥。
+- 不自动开启系统定位；空间绑定后默认互享足迹和位置，不读取用户实际私密内容或输出密钥。
 - 不删除原数据，旧信封保持兼容，账号和用途隔离。
 - 新鲜位置阈值五分钟；设备写入凭据有效期 30 天。
 
@@ -21,7 +21,7 @@
 
 ### Task 1: 数据接口与权限
 - [ ] 在 tests/account-location-sql.test.ts 加入 PGlite 行为测试并观察失败。
-- [ ] 新迁移实现 relay_account_key(owner,kind,actor)、couple_state(actor)、couple_share(live,history,actor)、couple_position(point,actor)、couple_checkin(note,actor)、设备注册/写入/撤销接口。
+- [ ] 新迁移实现 relay_account_key(owner,kind,actor)、couple_state(actor)、couple_share(field,enabled,space,actor)、couple_position(point,actor)、couple_checkin(note,space,actor)、设备注册/写入/撤销接口。
 - [ ] Vault 在测试中使用最小适配表，生产使用真实 Vault；验证授权、撤销、用途隔离和时间校验。
 
 ### Task 2: 自动同步与地图

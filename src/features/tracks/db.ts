@@ -118,11 +118,18 @@ export async function forgetPartner(ns: string, ownerId: string) {
 export async function hasReceived(ns: string, id: string, sha256: string) {
   return (await (await database).get("received", [ns, id]))?.sha256 === sha256;
 }
+export async function receiptNeeded(ns: string, id: string, sha256: string) {
+  const row = await (await database).get("received", [ns, id]);
+  return row?.sha256 !== sha256 || row?.acknowledged !== true;
+}
 export async function markReceived(
   ns: string,
   ownerId: string,
   id: string,
   sha256: string,
+  acknowledged = false,
 ) {
-  await (await database).put("received", { ns, ownerId, id, sha256 });
+  await (
+    await database
+  ).put("received", { ns, ownerId, id, sha256, acknowledged });
 }

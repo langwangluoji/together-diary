@@ -1441,6 +1441,7 @@ function SettingsPage({
               </button>
             </>
           )}
+          <p className="muted">绑定同一空间后，双方位置和足迹默认同步。位置采集需各自允许系统权限，可在足迹页暂停共享；私密日记仍按原可见范围保存。</p>
           <label>
             接受邀请
             <input
