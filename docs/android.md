@@ -12,3 +12,5 @@
 
 Actions 同时在 Android 35 模拟器运行设备测试，覆盖定位点校验、按账号读取和确认，以及密文篡改检测。荣耀和小米的后台持续时间与耗电量须在对应手机上实测。两台手机可分别记录一段已知路线，锁屏行走后回到应用，核对时间、点数、地图、停止通知与切换账号后的数据归属，并观察系统电池统计。
 
+
+固定签名 beta：最终工作流除内部 debug 测试包外，还生成 `together-diary-android-beta`，使用仓库 Actions Secrets 中的固定 PKCS12 签名。签名原件在本机忽略目录 `work/android-signing`，密码使用 DPAPI 加密，不在源代码或日志中。应用版本号使用 Actions run number，覆盖更新时必须使用相同签名；内部 debug 包不能覆盖 beta。不要丢弃唯一签名原件。

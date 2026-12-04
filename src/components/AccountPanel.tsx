@@ -1,3 +1,4 @@
+import { publicSite } from "../lib/site-url";
 import { authMessage } from "../lib/auth-message";
 import { useEffect, useState } from "react";
 import { cloud, throwError, authReturn } from "../lib/cloud";
@@ -32,7 +33,7 @@ export function AccountPanel() {
       setPassword("");
     }
   }
-  const redirect = location.origin + location.pathname;
+  const redirect = publicSite();
   return (
     <section className="settings-card">
       <h2>账号与同步</h2>

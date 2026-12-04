@@ -1,3 +1,5 @@
+import { publicSite } from "./site-url";
+import { ownBackupRecords } from "./private-backup";
 import { forEachSync, readPages } from "./sync";
 import {
   createContext,
@@ -79,6 +81,7 @@ type ContextValue = {
   mediaUrl: (m: Media) => Promise<string>;
   backup: () => Promise<void>;
   buildBackup: () => Promise<Backup>;
+  buildOwnBackup: () => Promise<Backup>;
   importBackup: (file: File) => Promise<number>;
   importLocal: () => Promise<number>;
   resolve: (r: LocalRecord, choice: "cloud" | "copy") => Promise<void>;
@@ -453,7 +456,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
   }
   async function invite(email: string) {
     const token = await call<string>("create_invite", { p_email: email });
-    return `${location.origin}${location.pathname}#invite=${token}`;
+    return `${publicSite()}#invite=${token}`;
   }
   async function acceptInvite(token: string) {
     await call("accept_invite", { p_token: token });
@@ -483,7 +486,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
     if (!cloud) throw new Error("云同步尚未配置");
     const { error: e } = await cloud.auth.signInWithOtp({
       email,
-      options: { emailRedirectTo: location.origin + location.pathname, shouldCreateUser: false },
+      options: { emailRedirectTo: publicSite(), shouldCreateUser: false },
     });
     throwError(e);
   }
@@ -551,9 +554,10 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
       throw new Error("照片的访问权限已变化");
     return URL.createObjectURL(downloaded);
   }
-  async function buildBackup() {
+  async function buildBackup(ownOnly = false) {
     if(identity.current !== ns) throw new Error('账号已切换，备份已停止');
-    const current = (await db.getRecords(ns)).filter((r) => !r.deleted_at);
+    const recordsForBackup = await db.getRecords(ns);
+    const current = ownOnly ? ownBackupRecords(recordsForBackup,uid) : recordsForBackup.filter((r) => !r.deleted_at);
     const blobs: { id: string; data: string }[] = [];
     for (const m of current.flatMap((r) => r.payload.media || [])) {
       if (blobs.some((b) => b.id === m.id)) continue;
@@ -752,6 +756,7 @@ export function DiaryProvider({ children }: { children: ReactNode }) {
         mediaUrl,
         backup,
         buildBackup,
+        buildOwnBackup: () => buildBackup(true),
         importBackup,
         importLocal,
         resolve,

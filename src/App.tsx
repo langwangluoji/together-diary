@@ -1,3 +1,5 @@
+import { TracksPage } from "./features/tracks/TracksPage";
+import { RelayPanel } from "./features/relay/RelayPanel";
 import { AiSettings, AiSummary } from "./components/AiSummary";
 import { AccountPanel } from "./components/AccountPanel";
 import { FolderBackup } from './components/FolderBackup';
@@ -25,6 +27,8 @@ import {
   ArrowUpRight,
   Cloud,
   Menu,
+  MapPin,
+  Archive,
 } from "lucide-react";
 import { safeMarkdown } from "./lib/markdown";
 
@@ -60,6 +64,8 @@ const nav = [
   ["photo", "相册", Images],
   ["schedule", "日程", CalendarDays],
   ["together", "我们", Heart],
+  ["tracks", "足迹", MapPin],
+  ["archive", "归档", Archive],
   ["settings", "设置", Settings],
 ] as const;
 function Picture({ media, onClick }: { media: Media; onClick?: () => void }) {
@@ -638,6 +644,10 @@ export default function App() {
                 </section>
               </div>
             </>
+          ) : page === "tracks" ? (
+            null
+          ) : page === "archive" ? (
+            <div className="relay-page"><RelayPanel /></div>
           ) : page === "settings" ? (
             <SettingsPage run={run} />
           ) : (
@@ -837,6 +847,7 @@ export default function App() {
               )}
             </>
           )}
+          <div hidden={page !== "tracks"}><TracksPage /></div>
         </div>
         <nav className="bottom-nav">
           {nav.map(([id, label, Icon]) => (

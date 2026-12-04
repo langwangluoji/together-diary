@@ -11,3 +11,8 @@ work/
 日记数据/
 两人日记备份/
 完整备份.json
+*.p12
+*.jks
+*.keystore
+*.dpapi
+desktop/runtime/

@@ -1,4 +1,4 @@
-name: Android test APK
+name: Android APK and device tests
 on:
   push:
     branches: [main, feat/location-archive]
@@ -36,6 +36,30 @@ jobs:
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+      - name: Restore stable release signing key
+        env:
+          SIGNING_DATA: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import os, base64, pathlib
+          data = os.environ['SIGNING_DATA']
+          if not data:
+              raise SystemExit('Configure Android signing secrets before releasing')
+          target = pathlib.Path(os.environ['RUNNER_TEMP']) / 'together-diary.p12'
+          target.write_bytes(base64.b64decode(data, validate=True))
+          target.chmod(0o600)
+          PY
+      - name: Assemble stable signed beta APK
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/together-diary.p12
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: bash gradlew :app:assembleRelease
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: together-diary-android-beta
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
       - name: Assemble debug APK
         working-directory: android
         run: bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest
